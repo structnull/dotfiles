@@ -46,6 +46,16 @@ Scope {
 
             mask: (NotificationService.activePopupCount > 0 && implicitHeight > 0) ? null : emptyRegion
 
+            BackgroundEffect.blurRegion: (NotificationService.activePopupCount > 0 && implicitHeight > 0) ? notifBlurRegion : null
+            Region {
+                id: notifBlurRegion
+                x: 0
+                y: 0
+                width: notifListView.width
+                height: Math.max(0, notifListView.contentHeight - Config.notifSpacing)
+                radius: 6
+            }
+
             ListView {
                 id: notifListView
                 anchors.fill: parent

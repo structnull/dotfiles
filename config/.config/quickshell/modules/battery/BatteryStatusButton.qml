@@ -14,10 +14,10 @@ BarButton {
 
     function togglePopup() {
         if (popupWindow) {
-            if (popupWindow.visible)
+            if (popupWindow.visible && !popupWindow.isClosing)
                 popupWindow.closeWindow();
             else
-                popupWindow.visible = true;
+                popupWindow.openWindow();
             return;
         }
 

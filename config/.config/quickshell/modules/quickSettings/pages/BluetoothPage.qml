@@ -147,20 +147,21 @@ Item {
                 spacing: 6
                 visible: !BluetoothService.isPowered || (deviceList.count === 0)
 
+                Spinner {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    running: BluetoothService.isPowered && BluetoothService.isDiscovering
+                    size: 22
+                    color: Config.textColor
+                }
+
                 Text {
                     textFormat: Text.PlainText
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: {
-                        if (!BluetoothService.isPowered)
-                            return "󰂲";
-                        if (BluetoothService.isDiscovering)
-                            return "󰂱";
-                        return "󰂳";
-                    }
+                    visible: !(BluetoothService.isPowered && BluetoothService.isDiscovering)
+                    text: !BluetoothService.isPowered ? "󰂲" : "󰂳"
                     font.family: Config.font
                     font.pixelSize: 22
                     color: Config.mutedColor
-                    opacity: 0.7
                 }
 
                 Text {
@@ -191,7 +192,7 @@ Item {
                         return "Make sure devices are discoverable";
                     }
                     font.family: "JetBrainsMono Nerd Font"
-                    font.pixelSize: 10
+                    font.pixelSize: 11
                     color: Config.mutedColor
                 }
             }

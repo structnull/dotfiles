@@ -30,10 +30,10 @@ BarButton {
 
     function togglePopup() {
         if (popupWindow) {
-            if (popupWindow.visible)
+            if (popupWindow.visible && !popupWindow.isClosing)
                 popupWindow.closeWindow();
             else
-                popupWindow.visible = true;
+                popupWindow.openWindow();
             return;
         }
 
@@ -285,6 +285,14 @@ BarButton {
 
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "qs_modules"
+
+            BackgroundEffect.blurRegion: Region {
+                x: 0
+                y: 0
+                width: popupContent.width
+                height: popupContent.height
+                radius: popupContent.radius
+            }
 
             Rectangle {
                 id: popupContent

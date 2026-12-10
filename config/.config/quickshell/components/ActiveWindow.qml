@@ -5,7 +5,6 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
 import qs.config
-import qs.services
 
 Item {
     id: root
@@ -29,8 +28,7 @@ Item {
     }
 
     readonly property string windowTitle: specialWorkspaceFocused ? "" : (Hyprland.activeToplevel?.title ?? "")
-    readonly property bool showingLayout: LayoutService.visible
-    readonly property bool showingWindowInfo: windowExists && !specialWorkspaceFocused && !showingLayout
+    readonly property bool showingWindowInfo: windowExists && !specialWorkspaceFocused
 
     Connections {
         target: Hyprland
@@ -43,11 +41,11 @@ Item {
         }
     }
 
-    implicitWidth: showingLayout || showingWindowInfo ? Math.min(content.implicitWidth + (horizontalPadding * 2), maxWidth) : 0
+    implicitWidth: showingWindowInfo ? Math.min(content.implicitWidth + (horizontalPadding * 2), maxWidth) : 0
     implicitHeight: Math.max(content.implicitHeight, Config.fontSizeNormal + 6)
 
     visible: opacity > 0
-    opacity: showingLayout || showingWindowInfo ? 1.0 : 0.0
+    opacity: showingWindowInfo ? 1.0 : 0.0
 
     Behavior on opacity {
         NumberAnimation {
@@ -73,7 +71,6 @@ Item {
         Text {
             textFormat: Text.PlainText
             text: root.windowTitle !== "" ? "" : ""
-            visible: !root.showingLayout
             color: Config.textColor
             style: Text.Outline
             styleColor: Qt.alpha(Config.backgroundColor, 0.85)
@@ -86,18 +83,10 @@ Item {
             Layout.alignment: Qt.AlignVCenter
         }
 
-        LayoutIndicator {
-            visible: root.showingLayout
-            Layout.preferredWidth: implicitWidth
-            Layout.preferredHeight: implicitHeight
-            Layout.alignment: Qt.AlignVCenter
-        }
-
         Text {
             textFormat: Text.PlainText
             id: titleText
             text: root.windowTitle
-            visible: !root.showingLayout
             color: Config.textColor
             style: Text.Outline
             styleColor: Qt.alpha(Config.backgroundColor, 0.85)

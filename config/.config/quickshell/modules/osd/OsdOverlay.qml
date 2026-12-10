@@ -140,6 +140,14 @@ Scope {
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "qs_modules"
 
+            BackgroundEffect.blurRegion: Region {
+                x: content.x
+                y: content.y
+                width: content.width
+                height: content.height
+                radius: content.radius
+            }
+
             implicitWidth: content.width
             implicitHeight: content.height
             color: "transparent"
@@ -148,10 +156,10 @@ Scope {
                 id: content
                 width: 360
                 height: 62
-                radius: 16
-                color: Qt.rgba(0.11, 0.11, 0.12, 0.76)
+                radius: Config.radiusLarge
+                color: Config.backgroundTransparentColor
                 border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.2)
+                border.color: Qt.alpha(Config.textColor, 0.20)
 
                 opacity: OsdService.visible ? 1.0 : 0.0
                 y: OsdService.visible ? 0 : -10
@@ -179,16 +187,18 @@ Scope {
                 }
 
                 RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
-                    anchors.topMargin: 10
-                    anchors.bottomMargin: 10
+                    anchors {
+                        fill: parent
+                        leftMargin: 12
+                        rightMargin: 16
+                        topMargin: 10
+                        bottomMargin: 10
+                    }
                     spacing: 10
 
                     QsSlider {
-                        accessibleName: OsdService.type === "brightness" ? "Brightness" : "Volume"
                         id: osdSlider
+                        accessibleName: OsdService.type === "brightness" ? "Brightness" : "Volume"
                         Layout.fillWidth: true
                         value: osdWindow.sliderValue
                         from: 0
@@ -196,31 +206,36 @@ Scope {
                         icon: osdWindow.getIcon()
                         showPercentage: false
                         percentageFromRawValue: OsdService.type === "volume"
-                        fillColor: (OsdService.type === "volume" && OsdService.muted) ? Config.surface2Color : Config.accentColor
+                        fillColor: (OsdService.type === "volume" && OsdService.muted)
+                            ? Qt.alpha(Config.textColor, 0.28)
+                            : Config.accentColor
                         onMoved: newValue => root.updateValue(newValue)
                         onIconClicked: root.toggleCurrentType()
                     }
 
-                    // Inline percentage readout — bracket style
+                    // Tabular monospace bracketed readout
                     Text {
                         textFormat: Text.PlainText
+                        Layout.preferredWidth: 58
                         Layout.alignment: Qt.AlignVCenter
+                        horizontalAlignment: Text.AlignRight
                         text: {
-                            var pct;
-                            if (OsdService.type === "volume")
-                                pct = Math.round(osdSlider.visualValue * 100);
-                            else
-                                pct = Math.round(((osdSlider.visualValue - 0) / (osdWindow.sliderTo - 0)) * 100);
+                            if (OsdService.type === "volume" && OsdService.muted)
+                                return "[MUTE]";
+                            const pct = OsdService.type === "volume"
+                                ? Math.round(osdSlider.visualValue * 100)
+                                : Math.round((osdSlider.visualValue / osdWindow.sliderTo) * 100);
                             return "[" + pct + "%]";
                         }
-                        font.family: Config.font
+                        font.family: "JetBrainsMono Nerd Font"
                         font.pixelSize: 13
-                        font.bold: true
-                        font.letterSpacing: 1
-                        color: (OsdService.type === "volume" && OsdService.muted) ? Config.mutedColor : Config.accentColor
+                        font.weight: Font.DemiBold
+                        color: (OsdService.type === "volume" && OsdService.muted)
+                            ? Config.mutedColor
+                            : Config.textColor
 
                         Behavior on color {
-                            ColorAnimation { duration: Config.animDuration }
+                            ColorAnimation { duration: Config.animDurationShort }
                         }
                     }
                 }

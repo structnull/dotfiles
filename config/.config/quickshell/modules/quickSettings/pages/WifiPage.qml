@@ -26,6 +26,12 @@ Item {
             title: "Wi-Fi"
             onBackClicked: root.backRequested()
 
+            Spinner {
+                running: NetworkService.wifiEnabled && NetworkService.scanning
+                size: 16
+                color: Config.textColor
+            }
+
             // On/Off Switch
             QsSwitch {
                 checked: NetworkService.wifiEnabled
@@ -147,20 +153,21 @@ Item {
                 spacing: 6
                 visible: !NetworkService.wifiEnabled || (wifiList.count === 0)
 
+                Spinner {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    running: NetworkService.wifiEnabled && NetworkService.scanning
+                    size: 22
+                    color: Config.textColor
+                }
+
                 Text {
                     textFormat: Text.PlainText
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: {
-                        if (!NetworkService.wifiEnabled)
-                            return "󰤮";
-                        if (NetworkService.scanning)
-                            return "󰤩";
-                        return "󰤫";
-                    }
+                    visible: !(NetworkService.wifiEnabled && NetworkService.scanning)
+                    text: !NetworkService.wifiEnabled ? "󰤮" : "󰤫"
                     font.family: Config.font
                     font.pixelSize: 22
                     color: Config.mutedColor
-                    opacity: 0.7
                 }
 
                 Text {
@@ -191,7 +198,7 @@ Item {
                         return "Try scanning again";
                     }
                     font.family: "JetBrainsMono Nerd Font"
-                    font.pixelSize: 10
+                    font.pixelSize: 11
                     color: Config.mutedColor
                 }
             }

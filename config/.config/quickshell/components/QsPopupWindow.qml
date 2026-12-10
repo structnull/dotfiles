@@ -2,10 +2,10 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import qs.config
+import qs.services
 
-PanelWindow {
+PopupWindow {
     id: root
 
     property int popupWidth: 380
@@ -14,14 +14,7 @@ PanelWindow {
     property string anchorSide: "left"
     property real contentImplicitHeight: 0
     readonly property var anchorWindow: anchorItem ? anchorItem.QsWindow.window : null
-    readonly property point anchorPosition: {
-        if (!anchorItem)
-            return Qt.point(0, 0);
-        const transform = anchorWindow?.windowTransform;
-        const x = anchorItem.x;
-        const y = anchorItem.y;
-        return anchorItem.mapToGlobal(anchorItem.width / 2, anchorItem.height);
-    }
+    readonly property var targetScreen: anchorWindow?.screen ?? Quickshell.screens[0] ?? null
 
     default property alias content: contentContainer.data
 
@@ -29,115 +22,191 @@ PanelWindow {
 
     readonly property int screenMargin: 5
 
-    WlrLayershell.namespace: "qs_modules"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
-    WlrLayershell.exclusiveZone: -1
-
-    anchors {
-        top: true
-        left: true
+    anchor {
+        item: root.anchorItem
+        edges: Edges.Bottom
+        gravity: Edges.Bottom
+        margins.bottom: -14
+        adjustment: PopupAdjustment.Slide
     }
 
-    screen: anchorWindow?.screen ?? Quickshell.screens[0] ?? null
+    grabFocus: true
 
-    margins {
-        top: {
-            const y = root.anchorItem ? root.anchorPosition.y - (root.screen?.y ?? 0) + 8 : Config.barHeight + 10;
-            return Math.max(0, Math.min((root.screen?.height ?? 1080) - root.implicitHeight, y));
-        }
-        left: {
-            const width = root.screen?.width ?? 1920;
-            const x = root.anchorItem ? root.anchorPosition.x - (root.screen?.x ?? 0) - root.implicitWidth / 2
-                : (root.anchorSide === "right" ? width - root.implicitWidth - 10 : 10);
-            return Math.max(5, Math.min(width - root.implicitWidth - 5, x));
-        }
+    // Click-through mask: transparent canvas outside `background` passes clicks to desktop/windows
+    mask: Region {
+        id: inputMaskRegion
+        item: background
     }
 
-    implicitWidth: Math.max(1, Math.min((screen?.width ?? 1920) - 10, popupWidth + (screenMargin * 2)))
-    implicitHeight: Math.min(popupMaxHeight, Math.max(1, (screen?.height ?? 1080) - Config.barHeight - 16))
+    BackgroundEffect.blurRegion: Region {
+        id: blurMaskRegion
+        x: background.x
+        y: background.y
+        width: background.width
+        height: background.height
+        radius: background.radius
+    }
+
+    // Fixed-bounds transparent Wayland surface prevents buffer reallocation flicker during resizes
+    readonly property int maxAllowedHeight: Math.min(popupMaxHeight, Math.max(48, (targetScreen?.height ?? 1080) - Config.barHeight - 16))
+    implicitWidth: Math.max(1, Math.min((targetScreen?.width ?? 1920) - 10, popupWidth + (screenMargin * 2)))
+    implicitHeight: maxAllowedHeight
     visible: false
     color: "transparent"
 
     property bool isClosing: false
+    property bool _isHandoff: false
+    property bool _closingEmitted: false
+    property bool _morphEnabled: false
+    property bool _pendingOpen: false
+    property real _settledContentHeight: 0
     property real openProgress: 0.0
 
-    // Content opacity derived from openProgress — content fades in after
-    // container is partially visible, and fades out before container fully closes.
-    readonly property real contentOpacity: Math.max(0, Math.min(1, (openProgress - 0.15) / 0.65))
+    readonly property real targetCardHeight: Math.min(
+        maxAllowedHeight,
+        Math.max(48, (_settledContentHeight > 0 ? _settledContentHeight : contentImplicitHeight) + 32)
+    )
+
+    readonly property real cardOpacity: isClosing
+        ? openProgress
+        : Math.min(1.0, openProgress * 1.45)
+
+    readonly property real contentOpacity: isClosing
+        ? Math.max(0, Math.min(1, (openProgress - 0.10) / 0.90))
+        : Math.max(0, Math.min(1, (openProgress - 0.08) / 0.72))
+
+    function _syncRegions() {
+        if (typeof inputMaskRegion.changed === "function")
+            inputMaskRegion.changed();
+        if (typeof blurMaskRegion.changed === "function")
+            blurMaskRegion.changed();
+    }
+
+    function _startOpenAnimation() {
+        _pendingOpen = false;
+        isClosing = false;
+        _isHandoff = false;
+        closeAnimation.stop();
+        openAnimation.restart();
+        Qt.callLater(() => {
+            if (root.visible && !root.isClosing) {
+                root._morphEnabled = true;
+                background.forceActiveFocus();
+                root._syncRegions();
+            }
+        });
+    }
+
+    function openWindow() {
+        if (visible && isClosing) {
+            // Interruptible reopen mid-close: seamlessly reverse from current openProgress
+            isClosing = false;
+            _isHandoff = false;
+            _closingEmitted = false;
+            closeAnimation.stop();
+            PopupService.registerOpen(root);
+            openAnimation.restart();
+            return;
+        }
+        visible = true;
+    }
 
     function closeWindow() {
         if (!visible || isClosing)
             return;
+        _pendingOpen = false;
         isClosing = true;
-        grabTimer.stop();
+        _isHandoff = false;
         openAnimation.stop();
         closeAnimation.restart();
     }
 
-    // -- Open: smooth deceleration --
+    function handoffClose() {
+        if (!visible)
+            return;
+        _pendingOpen = false;
+        isClosing = true;
+        _isHandoff = true;
+        openAnimation.stop();
+        closeAnimation.restart();
+    }
+
+    onContentImplicitHeightChanged: {
+        if (contentImplicitHeight > 0) {
+            _settledContentHeight = contentImplicitHeight;
+            if (_pendingOpen && visible && !isClosing)
+                _startOpenAnimation();
+        }
+    }
+
+    // -- Open: Apple critically-damped deceleration (interruptible from current openProgress) --
     NumberAnimation {
         id: openAnimation
         target: root
         property: "openProgress"
-        from: 0
-        to: 1
-        duration: 380
-        easing.type: Easing.OutQuart
+        to: 1.0
+        duration: Config.animOpen
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: Config.appleCurve
     }
 
-    // -- Close: natural settle-back --
+    // -- Close: crisp immediate deceleration (faster on popup-to-popup handoff) --
     NumberAnimation {
         id: closeAnimation
         target: root
         property: "openProgress"
-        to: 0
-        duration: 300
-        easing.type: Easing.InCubic
+        to: 0.0
+        duration: root._isHandoff ? Config.animHandoff : Config.animClose
+        easing.type: Easing.OutCubic
         onFinished: {
             if (!root.isClosing)
                 return;
 
+            root._closingEmitted = true;
             root.closing();
             root.visible = false;
             root.isClosing = false;
-        }
-    }
-
-    HyprlandFocusGrab {
-        id: focusGrab
-        windows: [root]
-        active: false
-        onCleared: root.closeWindow()
-    }
-
-    Timer {
-        id: grabTimer
-        interval: 10
-        onTriggered: {
-            if (!root.visible || root.isClosing)
-                return;
-            focusGrab.active = true;
-            background.forceActiveFocus();
+            root._isHandoff = false;
         }
     }
 
     onVisibleChanged: {
         if (visible) {
             isClosing = false;
+            _isHandoff = false;
+            _closingEmitted = false;
+            _morphEnabled = false;
             closeAnimation.stop();
             openProgress = 0;
-            openAnimation.restart();
-            grabTimer.restart();
+            PopupService.registerOpen(root);
+
+            if (contentImplicitHeight > 0) {
+                _settledContentHeight = contentImplicitHeight;
+                _startOpenAnimation();
+            } else {
+                _pendingOpen = true;
+                Qt.callLater(() => {
+                    if (root._pendingOpen && root.visible && !root.isClosing)
+                        root._startOpenAnimation();
+                });
+            }
         } else {
-            grabTimer.stop();
-            focusGrab.active = false;
             openAnimation.stop();
             closeAnimation.stop();
+            _pendingOpen = false;
+            _morphEnabled = false;
+            PopupService.unregister(root);
+            if (!_closingEmitted) {
+                _closingEmitted = true;
+                root.closing();
+            }
             openProgress = 0;
             isClosing = false;
+            _isHandoff = false;
         }
     }
+
+    Component.onDestruction: PopupService.unregister(root)
 
     Item {
         anchors.fill: parent
@@ -145,9 +214,9 @@ PanelWindow {
         Rectangle {
             id: background
             width: Math.min(root.popupWidth, parent.width)
-            height: Math.min(root.implicitHeight, root.contentImplicitHeight + 32)
+            height: root.targetCardHeight
             anchors.horizontalCenter: parent.horizontalCenter
-            anchors.top: parent.top
+            y: Math.round((1.0 - root.openProgress) * -8)
             color: Config.backgroundTransparentColor
             radius: Config.radiusLarge
             border.width: 1.0
@@ -155,15 +224,18 @@ PanelWindow {
             clip: true
 
             transformOrigin: Item.Top
+            scale: 0.965 + (root.openProgress * 0.035)
+            opacity: root.cardOpacity
 
-            scale: 0.95 + (root.openProgress * 0.05)
-            opacity: root.openProgress
+            onHeightChanged: root._syncRegions()
+            onYChanged: root._syncRegions()
 
             Behavior on height {
-                enabled: root.openProgress >= 1.0
+                enabled: root._morphEnabled && !root.isClosing
                 NumberAnimation {
-                    duration: Config.animDuration
-                    easing.type: Easing.OutQuad
+                    duration: Config.animMorph
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Config.appleCurve
                 }
             }
 

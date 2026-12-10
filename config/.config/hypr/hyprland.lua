@@ -42,7 +42,7 @@ hl.workspace_rule({ workspace = "s[true]", layout = "scrolling" })
 -- Static scrolling_width rules only affect windows when they open. Resize
 -- existing columns too when a special workspace is shown.
 hl.on("workspace.special_active", function(workspace)
-	if workspace then
+	if workspace and workspace.tiled_layout == "scrolling" then
 		hl.dispatch(hl.dsp.layout("colresize all 1.0"))
 	end
 end)

@@ -1,4 +1,7 @@
 //@ pragma Env QS_NO_RELOAD_POPUP=1
+//@ pragma Env __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+//@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
+//@ pragma Env QT_QPA_PLATFORMTHEME=generic
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell

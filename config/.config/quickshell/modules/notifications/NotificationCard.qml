@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Services.Notifications
 
 import qs.config
@@ -40,18 +41,13 @@ Item {
     readonly property bool showPopup: wrapper ? wrapper.popup : false
     readonly property string timeStr: !popupMode && wrapper ? wrapper.ageAt(TimeService.date) : ""
 
-    // Keep the original 50 ms visual steps. A continuous property animation
-    // otherwise repaints this separate window at the display's refresh rate.
-    // The service still owns the native countdown; history never subscribes.
-    readonly property real progress: {
-        if (!popupMode || !wrapper)
-            return 0;
-        const steps = Math.max(1, wrapper.totalTime / 50);
-        return Math.floor(wrapper.progress * steps) / steps;
-    }
-
     // Check if paused (hover)
     readonly property bool isPaused: wrapper && wrapper.isPaused
+
+    RetainableLock {
+        object: root.wrapper?.notification ?? null
+        locked: root.isExiting
+    }
 
     readonly property var defaultAction: actions.find(action => action?.identifier === "default") ?? null
     readonly property var visibleActions: actions.filter(action => action && action.identifier !== "default")
@@ -142,12 +138,29 @@ Item {
 
         // Expiry progress hairline (popup mode)
         Rectangle {
+            id: expiryBar
             visible: root.popupMode
             anchors.bottom: parent.bottom
             anchors.left: parent.left
+            anchors.right: parent.right
             height: 1.5
-            width: parent.width * (1.0 - root.progress)
             color: Qt.alpha(Config.textColor, 0.35)
+            transform: Scale {
+                id: expiryScale
+                origin.x: 0
+                xScale: 1.0
+            }
+
+            NumberAnimation {
+                id: expiryAnim
+                target: expiryScale
+                property: "xScale"
+                from: 1.0
+                to: 0.0
+                duration: root.wrapper ? Math.max(1, root.wrapper.totalTime) : Config.notifTimeout
+                running: root.popupMode && root.showPopup
+                paused: root.isPaused
+            }
         }
 
         // Content

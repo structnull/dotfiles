@@ -147,7 +147,7 @@ QsPopupWindow {
                 color: Config.textColor
             }
 
-            // Flat hairline-bordered Metrics | Processes toggle
+            // Flat hairline-bordered Metrics | Processes toggle with gliding pill
             Rectangle {
                 Layout.preferredHeight: 28
                 Layout.preferredWidth: tabRow.implicitWidth
@@ -158,14 +158,40 @@ QsPopupWindow {
                 border.color: root.hairlineStrong
                 clip: true
 
+                Rectangle {
+                    id: headerTabPill
+                    y: 0
+                    height: parent.height
+                    x: root.activeTab === "metrics" ? metricsTabBtn.x : procsTabBtn.x
+                    width: root.activeTab === "metrics" ? metricsTabBtn.width : procsTabBtn.width
+                    color: Config.activeIndicatorBg
+
+                    Behavior on x {
+                        NumberAnimation {
+                            duration: Config.animPage
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Config.appleCurve
+                        }
+                    }
+                    Behavior on width {
+                        NumberAnimation {
+                            duration: Config.animPage
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Config.appleCurve
+                        }
+                    }
+                }
+
                 RowLayout {
                     id: tabRow
                     anchors.fill: parent
                     spacing: 0
 
                     FlatToggleButton {
+                        id: metricsTabBtn
                         label: "Metrics"
                         selected: root.activeTab === "metrics"
+                        usePill: true
                         onActivated: root.activeTab = "metrics"
                     }
 
@@ -176,8 +202,10 @@ QsPopupWindow {
                     }
 
                     FlatToggleButton {
+                        id: procsTabBtn
                         label: "Processes"
                         selected: root.activeTab === "procs"
+                        usePill: true
                         onActivated: root.activeTab = "procs"
                     }
                 }
@@ -186,11 +214,39 @@ QsPopupWindow {
 
         Hairline {}
 
-        // ==================== METRICS VIEW ====================
-        ColumnLayout {
+        // ==================== TAB VIEWPORT (SMOOTH CROSSFADE + SLIDE) ====================
+        Item {
+            id: tabViewport
             Layout.fillWidth: true
-            visible: root.activeTab === "metrics"
-            spacing: 14
+            Layout.preferredHeight: root.activeTab === "metrics"
+                ? metricsPane.implicitHeight
+                : procsPane.implicitHeight
+            clip: true
+
+            // ==================== METRICS VIEW ====================
+            ColumnLayout {
+                id: metricsPane
+                width: tabViewport.width
+                readonly property bool active: root.activeTab === "metrics"
+                x: active ? 0 : -14
+                opacity: active ? 1.0 : 0.0
+                visible: opacity > 0.01
+                enabled: active
+                spacing: 14
+
+                Behavior on x {
+                    NumberAnimation {
+                        duration: Config.animPage - 20
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Config.appleCurve
+                    }
+                }
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: Config.animPage - 40
+                        easing.type: Easing.OutCubic
+                    }
+                }
 
             // ---- CPU SECTION ----
             ColumnLayout {
@@ -773,9 +829,28 @@ QsPopupWindow {
 
         // ==================== PROCESSES VIEW ====================
         ColumnLayout {
-            Layout.fillWidth: true
-            visible: root.activeTab === "procs"
+            id: procsPane
+            width: tabViewport.width
+            readonly property bool active: root.activeTab === "procs"
+            x: active ? 0 : 14
+            opacity: active ? 1.0 : 0.0
+            visible: opacity > 0.01
+            enabled: active
             spacing: 10
+
+            Behavior on x {
+                NumberAnimation {
+                    duration: Config.animPage - 20
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Config.appleCurve
+                }
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Config.animPage - 40
+                    easing.type: Easing.OutCubic
+                }
+            }
 
             // Sort bar
             RowLayout {
@@ -987,6 +1062,7 @@ QsPopupWindow {
                 }
             }
         }
+        }
     }
 
     // ========================================================================
@@ -1083,6 +1159,7 @@ QsPopupWindow {
         required property string label
         required property bool selected
         property bool compact: false
+        property bool usePill: false
         signal activated()
 
         readonly property bool hovered: btnMouse.containsMouse
@@ -1092,14 +1169,14 @@ QsPopupWindow {
 
         color: {
             if (selected)
-                return Config.activeIndicatorBg;
+                return usePill ? "transparent" : Config.activeIndicatorBg;
             if (hovered)
                 return Qt.alpha(Config.textColor, 0.08);
             return "transparent";
         }
 
         Behavior on color {
-            ColorAnimation { duration: Config.animDurationShort }
+            ColorAnimation { duration: Config.animMicro }
         }
 
         Accessible.role: Accessible.Button

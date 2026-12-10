@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import Quickshell
 import qs.config
 import qs.services
@@ -215,12 +215,32 @@ QsPopupWindow {
 
         // ==================== MODE SWITCHER (CALENDAR | TIMER) ====================
         Rectangle {
+            id: modeSwitcher
             Layout.fillWidth: true
             Layout.preferredHeight: 30
             radius: 5
             color: "transparent"
             border.width: 1
             border.color: root.hairline
+
+            // Gliding segmented control pill
+            Rectangle {
+                id: modePill
+                y: 2
+                height: parent.height - 4
+                width: Math.max(0, (parent.width - 6) / 2)
+                x: root.activeTab === "calendar" ? 2 : (parent.width - width - 2)
+                radius: 3
+                color: Config.activeIndicatorBg
+
+                Behavior on x {
+                    NumberAnimation {
+                        duration: Config.animPage
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Config.appleCurve
+                    }
+                }
+            }
 
             RowLayout {
                 anchors.fill: parent
@@ -244,16 +264,12 @@ QsPopupWindow {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         radius: 3
-                        color: {
-                            if (isActive)
-                                return Config.activeIndicatorBg;
-                            if (modeMouse.containsMouse)
-                                return Qt.alpha(Config.textColor, 0.08);
-                            return "transparent";
-                        }
+                        color: (!isActive && modeMouse.containsMouse)
+                            ? Qt.alpha(Config.textColor, 0.08)
+                            : "transparent"
 
                         Behavior on color {
-                            ColorAnimation { duration: Config.animDurationShort }
+                            ColorAnimation { duration: Config.animMicro }
                         }
 
                         Accessible.role: Accessible.PageTab
@@ -277,7 +293,7 @@ QsPopupWindow {
                             }
 
                             Behavior on color {
-                                ColorAnimation { duration: Config.animDurationShort }
+                                ColorAnimation { duration: Config.animMicro }
                             }
                         }
 
@@ -300,11 +316,39 @@ QsPopupWindow {
             color: root.hairline
         }
 
-        // ==================== TAB 1: CALENDAR ====================
-        ColumnLayout {
-            visible: root.activeTab === "calendar"
+        // ==================== TAB VIEWPORT (SMOOTH CROSSFADE + SLIDE) ====================
+        Item {
+            id: tabViewport
             Layout.fillWidth: true
-            spacing: 10
+            Layout.preferredHeight: root.activeTab === "calendar"
+                ? calendarPane.implicitHeight
+                : timerPane.implicitHeight
+            clip: true
+
+            // ==================== TAB 1: CALENDAR ====================
+            ColumnLayout {
+                id: calendarPane
+                width: tabViewport.width
+                readonly property bool active: root.activeTab === "calendar"
+                x: active ? 0 : -14
+                opacity: active ? 1.0 : 0.0
+                visible: opacity > 0.01
+                enabled: active
+                spacing: 10
+
+                Behavior on x {
+                    NumberAnimation {
+                        duration: Config.animPage - 20
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Config.appleCurve
+                    }
+                }
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: Config.animPage - 40
+                        easing.type: Easing.OutCubic
+                    }
+                }
 
             // Month Header Row
             RowLayout {
@@ -600,9 +644,28 @@ QsPopupWindow {
 
         // ==================== TAB 2: TIMER (BRAUN / OP-XY FOCUS COUNTDOWN) ====================
         ColumnLayout {
-            visible: root.activeTab === "timer"
-            Layout.fillWidth: true
+            id: timerPane
+            width: tabViewport.width
+            readonly property bool active: root.activeTab === "timer"
+            x: active ? 0 : 14
+            opacity: active ? 1.0 : 0.0
+            visible: opacity > 0.01
+            enabled: active
             spacing: 14
+
+            Behavior on x {
+                NumberAnimation {
+                    duration: Config.animPage - 20
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Config.appleCurve
+                }
+            }
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Config.animPage - 40
+                    easing.type: Easing.OutCubic
+                }
+            }
 
             // Preset Row (5m, 15m, 25m, 45m)
             RowLayout {
@@ -934,6 +997,7 @@ QsPopupWindow {
                     }
                 }
             }
+        }
         }
     }
 }

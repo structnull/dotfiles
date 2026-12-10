@@ -1,6 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import qs.config
 
 Switch {
@@ -31,13 +31,15 @@ Switch {
             }
         }
 
-        // Sliding dot
+        // Sliding dot (iOS-inspired tight spring curve + subtle press stretch)
         Rectangle {
+            readonly property real baseWidth: 13
+            readonly property real thumbWidth: root.down ? baseWidth + 3 : baseWidth
             x: root.checked ? (parent.width - width - 5) : 3.5
             anchors.verticalCenter: parent.verticalCenter
-            width: 13
+            width: thumbWidth
             height: 13
-            radius: width / 2
+            radius: height / 2
             scale: root.checked ? 1.0 : (10 / 13)
 
             color: root.checked ? Config.accentColor : "transparent"
@@ -46,28 +48,36 @@ Switch {
 
             Behavior on color {
                 ColorAnimation {
-                    duration: Config.animDuration
+                    duration: Config.animMicro
                 }
             }
 
             Behavior on border.color {
                 ColorAnimation {
-                    duration: Config.animDuration
+                    duration: Config.animMicro
+                }
+            }
+
+            Behavior on width {
+                NumberAnimation {
+                    duration: Config.animMicro
+                    easing.type: Easing.OutCubic
                 }
             }
 
             Behavior on x {
                 NumberAnimation {
-                    duration: Config.animDuration
-                    easing.type: Easing.OutBack
-                    easing.overshoot: 1.5
+                    duration: 180
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Config.appleCurve
                 }
             }
 
             Behavior on scale {
                 NumberAnimation {
-                    duration: Config.animDuration
-                    easing.type: Easing.OutCubic
+                    duration: 180
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Config.appleCurve
                 }
             }
         }

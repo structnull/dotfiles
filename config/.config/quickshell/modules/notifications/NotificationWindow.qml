@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import QtQuick.Layouts
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import qs.config
 import qs.services
 import "../../components/"
@@ -177,14 +177,16 @@ QsPopupWindow {
                         property: "opacity"
                         from: 0
                         to: 1
-                        duration: Config.animDuration
+                        duration: Config.animPage - 30
+                        easing.type: Easing.OutCubic
                     }
                     NumberAnimation {
                         property: "x"
-                        from: 30
+                        from: 24
                         to: 0
-                        duration: Config.animDuration
-                        easing.type: Easing.OutQuad
+                        duration: Config.animPage
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Config.appleCurve
                     }
                 }
 
@@ -192,15 +194,17 @@ QsPopupWindow {
                     NumberAnimation {
                         property: "opacity"
                         to: 0
-                        duration: Config.animDurationShort
+                        duration: Config.animClose
+                        easing.type: Easing.OutCubic
                     }
                 }
 
                 displaced: Transition {
                     NumberAnimation {
                         properties: "y"
-                        duration: Config.animDuration
-                        easing.type: Easing.OutQuad
+                        duration: Config.animPage
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: Config.appleCurve
                     }
                 }
 

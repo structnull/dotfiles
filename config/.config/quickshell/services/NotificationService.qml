@@ -118,35 +118,6 @@ Singleton {
         }
     }
 
-    Timer {
-        id: popupExpiryTimer
-        property double lastTickMs: 0
-        interval: 50
-        repeat: true
-        running: root.activePopupCount > 0
-        onRunningChanged: {
-            if (running)
-                lastTickMs = Date.now();
-        }
-        onTriggered: {
-            const now = Date.now();
-            const dt = Math.max(0, now - lastTickMs);
-            lastTickMs = now;
-            const active = root.popups.slice();
-            for (let i = 0; i < active.length; ++i) {
-                const w = active[i];
-                if (!w || !w.popup || w.isPaused)
-                    continue;
-                const total = Math.max(1, w.totalTime);
-                w.elapsedMs += dt;
-                const nextProgress = Math.min(1.0, w.elapsedMs / total);
-                w.progress = nextProgress;
-                if (nextProgress >= 1.0)
-                    root.hidePopup(w);
-            }
-        }
-    }
-
     // ========================================================================
     // WRAPPER COMPONENT
     // ========================================================================
@@ -157,9 +128,29 @@ Singleton {
         property bool popup: false
 
         readonly property int totalTime: Config.notifTimeout
-        property real elapsedMs: 0
-        property real progress: 0.0
+        property int remainingMs: Config.notifTimeout
+        property double _timerStartedMs: 0
         readonly property bool isPaused: popup && root.hoveredNotificationId === notifId
+
+        readonly property Timer expiryTimer: Timer {
+            interval: Math.max(1, wrapper.remainingMs)
+            repeat: false
+            running: wrapper.popup && !wrapper.isPaused && wrapper.remainingMs > 0
+            onRunningChanged: {
+                if (running) {
+                    wrapper._timerStartedMs = Date.now();
+                } else if (wrapper._timerStartedMs > 0) {
+                    const elapsed = Math.max(0, Date.now() - wrapper._timerStartedMs);
+                    wrapper.remainingMs = Math.max(0, wrapper.remainingMs - Math.round(elapsed));
+                    wrapper._timerStartedMs = 0;
+                }
+            }
+            onTriggered: {
+                wrapper.remainingMs = 0;
+                wrapper._timerStartedMs = 0;
+                root.hidePopup(wrapper);
+            }
+        }
 
         // Timestamp
         readonly property date time: new Date()

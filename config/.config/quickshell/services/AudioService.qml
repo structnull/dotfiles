@@ -335,10 +335,8 @@ Singleton {
             return a.name.localeCompare(b.name);
         });
 
-        if (JSON.stringify(outputDevices) !== JSON.stringify(outputs))
-            outputDevices = outputs;
-        if (JSON.stringify(inputDevices) !== JSON.stringify(finalInputs))
-            inputDevices = finalInputs;
+        outputDevices = outputs;
+        inputDevices = finalInputs;
     }
 
     function refreshOutputType() {

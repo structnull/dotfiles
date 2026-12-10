@@ -35,10 +35,10 @@ Singleton {
     readonly property color errorColor: ThemeService.colors.error || "#ff5f57"
 
     readonly property color mutedColor: ThemeService.colors.onSurfaceVariant || "#c2c6d2"
-    // Soft Matugen-tinted monochrome surface for inverted active indicators & lifted rows
-    readonly property color activeIndicatorBg: Qt.tint(textColor, Qt.alpha(accentColor, 0.28))
+    // Pure monochrome surface for inverted active indicators & lifted rows
+    readonly property color activeIndicatorBg: textColor
     readonly property color activeIndicatorFg: backgroundColor
-    readonly property color activeRowTint: Qt.alpha(activeIndicatorBg, 0.14)
+    readonly property color activeRowTint: Qt.alpha(textColor, 0.11)
     readonly property color greyBlueColor: ThemeService.colors.surfaceContainerLow || "#243141"
     readonly property color blueDarkColor: ThemeService.colors.surfaceDim || "#0d141d"
 
@@ -67,11 +67,19 @@ Singleton {
     readonly property int fontSizeIconLarge: getState("typography.iconLarge", 28)
 
     // ========================================================================
-    // ANIMATIONS
+    // ANIMATIONS (Apple Fluid Motion Tokens)
     // ========================================================================
     readonly property int animDurationShort: getState("animations.short", 100)
     readonly property int animDuration: getState("animations.normal", 200)
     readonly property int animDurationLong: getState("animations.long", 400)
+
+    readonly property int animMicro: getState("animations.micro", 110)
+    readonly property int animHandoff: getState("animations.handoff", 110)
+    readonly property int animClose: getState("animations.close", 160)
+    readonly property int animPage: getState("animations.page", 230)
+    readonly property int animOpen: getState("animations.open", 260)
+    readonly property int animMorph: getState("animations.morph", 260)
+    readonly property var appleCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
 
     readonly property bool screenshotAnimations: getState("animations.screenshot", true)
 

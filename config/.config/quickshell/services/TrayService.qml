@@ -1,9 +1,11 @@
+pragma Singleton
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Quickshell
 import Quickshell.Services.SystemTray
-pragma Singleton
 
-QtObject {
+Singleton {
     id: root
 
     // Docs v0.2.1: SystemTray.items is ObjectModel<SystemTrayItem>.

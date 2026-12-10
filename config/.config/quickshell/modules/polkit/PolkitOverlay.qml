@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
+import "../../components/"
 import qs.config
 import qs.services
 
@@ -24,6 +25,16 @@ PanelWindow {
     WlrLayershell.exclusionMode: ExclusionMode.Ignore
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
+    BackgroundEffect.blurRegion: root.visible ? polkitBlurRegion : null
+    Region {
+        id: polkitBlurRegion
+        x: dialogCard.x
+        y: dialogCard.y
+        width: dialogCard.width
+        height: dialogCard.height
+        radius: dialogCard.radius
+    }
+
     color: "transparent"
 
     // =========================================================================
@@ -31,7 +42,23 @@ PanelWindow {
     // =========================================================================
 
     readonly property var flow: PolkitService.flow
+    readonly property string currentUser: Quickshell.env("USER") || ""
+    readonly property string actionId: root.flow ? (root.flow.actionId ?? "") : ""
+    readonly property string supplementaryText: root.flow ? (root.flow.supplementaryMessage ?? "") : ""
+    readonly property bool isVerifying: !!(root.flow && !root.flow.isResponseRequired && !root.flow.isCompleted)
+    readonly property bool canSubmit: !!(root.flow?.isResponseRequired && root.password !== "")
+
     property string password: ""
+    property bool showPassword: false
+    property bool detailsExpanded: false
+    property bool recentFailure: false
+    property string authError: ""
+
+    readonly property bool hasStatusBanner: supplementaryText !== "" || authError !== ""
+    readonly property bool statusIsError: supplementaryText !== ""
+        ? !!(root.flow && root.flow.supplementaryIsError)
+        : authError !== ""
+    readonly property string statusText: supplementaryText !== "" ? supplementaryText : authError
 
     // Shake animation state
     property real shakeOffset: 0
@@ -47,24 +74,80 @@ PanelWindow {
         function onFailedChanged() {
             if (root.flow && root.flow.failed) {
                 root.password = "";
+                root.showPassword = false;
+                root.recentFailure = true;
+                root.authError = "Authentication failed. Please try again.";
+                failureTimer.restart();
                 shakeAnim.restart();
+                if (root.visible && root.flow?.isResponseRequired)
+                    Qt.callLater(passwordInput.forceActiveFocus);
             }
         }
 
-        function onInputPromptChanged() { root.resetResponse(); }
-        function onIsResponseRequiredChanged() { root.resetResponse(); }
+        function onInputPromptChanged() {
+            root.resetResponse();
+        }
+
+        function onIsResponseRequiredChanged() {
+            root.resetResponse();
+        }
     }
 
-    onFlowChanged: resetResponse()
+    onFlowChanged: {
+        detailsExpanded = false;
+        recentFailure = false;
+        authError = "";
+        failureTimer.stop();
+        resetResponse();
+    }
+
     onWindowConnected: resetResponse()
+
+    onVisibleChanged: {
+        if (!visible) {
+            detailsExpanded = false;
+            recentFailure = false;
+            authError = "";
+            failureTimer.stop();
+        }
+        resetResponse();
+    }
 
     function resetResponse() {
         password = "";
-        if (visible && flow?.isResponseRequired)
+        showPassword = false;
+        if (!visible)
+            return;
+        if (flow?.isResponseRequired)
             Qt.callLater(passwordInput.forceActiveFocus);
+        else
+            Qt.callLater(dialogCard.forceActiveFocus);
     }
 
-    // Shake animation on auth failure
+    function submitPassword() {
+        if (!canSubmit)
+            return;
+        const response = password;
+        password = "";
+        showPassword = false;
+        authError = "";
+        recentFailure = false;
+        failureTimer.stop();
+        flow.submit(response);
+    }
+
+    function cancelAuth() {
+        if (flow)
+            flow.cancelAuthenticationRequest();
+    }
+
+    Timer {
+        id: failureTimer
+        interval: 1400
+        onTriggered: root.recentFailure = false
+    }
+
+    // Damped horizontal shake animation on auth failure
     SequentialAnimation {
         id: shakeAnim
 
@@ -106,12 +189,12 @@ PanelWindow {
     }
 
     // =========================================================================
-    // BACKGROUND OVERLAY
+    // BACKDROP OVERLAY
     // =========================================================================
 
     Rectangle {
         anchors.fill: parent
-        color: Qt.alpha(Config.backgroundColor, 0.65)
+        color: Qt.alpha(Config.backgroundColor, 0.22)
 
         opacity: root.visible ? 1.0 : 0.0
         Behavior on opacity {
@@ -123,10 +206,7 @@ PanelWindow {
 
         MouseArea {
             anchors.fill: parent
-            onClicked: {
-                if (root.flow)
-                    root.flow.cancelAuthenticationRequest();
-            }
+            onClicked: root.cancelAuth()
         }
     }
 
@@ -140,20 +220,31 @@ PanelWindow {
         anchors.centerIn: parent
         anchors.horizontalCenterOffset: root.shakeOffset
 
-        width: 400
-        height: dialogContent.implicitHeight + 48
+        width: 420
+        height: dialogContent.implicitHeight + 40
 
         radius: Config.radiusLarge
-        color: Config.surface0Color
+        color: Config.backgroundTransparentColor
         border.width: 1
-        border.color: Config.surface2Color
+        border.color: root.recentFailure ? Config.errorColor : Qt.alpha(Config.textColor, 0.20)
+        clip: true
 
-        scale: root.visible ? 1.0 : 0.92
+        focus: true
+        Keys.onEscapePressed: root.cancelAuth()
+
+        scale: root.visible ? 1.0 : 0.94
         opacity: root.visible ? 1.0 : 0.0
+
+        Behavior on height {
+            NumberAnimation {
+                duration: Config.animDuration
+                easing.type: Easing.OutQuad
+            }
+        }
 
         Behavior on scale {
             NumberAnimation {
-                duration: 350
+                duration: 280
                 easing.type: Easing.OutQuint
             }
         }
@@ -171,7 +262,7 @@ PanelWindow {
             }
         }
 
-        // Prevent clicks from reaching background MouseArea
+        // Prevent backdrop clicks from cancelling when clicking inside the card
         MouseArea {
             anchors.fill: parent
         }
@@ -182,201 +273,468 @@ PanelWindow {
             anchors {
                 left: parent.left
                 right: parent.right
-                verticalCenter: parent.verticalCenter
-                margins: 24
+                top: parent.top
+                margins: 20
             }
-            spacing: 16
+            spacing: 14
 
-            // ── Shield icon ──────────────────────────────────────────
-            Rectangle {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 56
-                Layout.preferredHeight: 56
-                radius: 28
-                color: Qt.alpha(Config.accentColor, 0.15)
+            // ── Swiss-Grid Header ────────────────────────────────────
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
 
-                Behavior on color {
-                    ColorAnimation { duration: Config.animDuration }
+                Item {
+                    Layout.preferredWidth: 18
+                    Layout.preferredHeight: 18
+                    Layout.alignment: Qt.AlignVCenter
+
+                    Text {
+                        textFormat: Text.PlainText
+                        anchors.centerIn: parent
+                        visible: !root.isVerifying
+                        text: "󰌾"
+                        font.family: Config.font
+                        font.pixelSize: 16
+                        color: root.recentFailure ? Config.errorColor : Config.textColor
+
+                        Behavior on color {
+                            ColorAnimation { duration: Config.animDuration }
+                        }
+                    }
+
+                    Spinner {
+                        anchors.centerIn: parent
+                        running: root.isVerifying
+                        size: 16
+                        color: Config.activeIndicatorBg
+                    }
                 }
 
                 Text {
                     textFormat: Text.PlainText
-                    anchors.centerIn: parent
-                    text: "󰌾"
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    text: "Authentication"
                     font.family: Config.font
-                    font.pixelSize: 26
-                    color: Config.accentColor
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                    color: Config.textColor
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    textFormat: Text.PlainText
+                    Layout.alignment: Qt.AlignVCenter
+                    visible: root.currentUser !== ""
+                    text: root.currentUser
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.pixelSize: 11
+                    color: Config.mutedColor
+                }
+
+                Rectangle {
+                    visible: root.actionId !== ""
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: detailsLabel.implicitWidth + 14
+                    implicitHeight: 24
+                    radius: 4
+                    color: detailsMouse.containsMouse || root.detailsExpanded
+                        ? Qt.alpha(Config.textColor, 0.08)
+                        : "transparent"
+                    border.width: 1
+                    border.color: root.detailsExpanded
+                        ? Qt.alpha(Config.textColor, 0.22)
+                        : Qt.alpha(Config.textColor, 0.12)
 
                     Behavior on color {
-                        ColorAnimation { duration: Config.animDuration }
+                        ColorAnimation { duration: Config.animDurationShort }
+                    }
+
+                    Behavior on border.color {
+                        ColorAnimation { duration: Config.animDurationShort }
+                    }
+
+                    Text {
+                        id: detailsLabel
+                        textFormat: Text.PlainText
+                        anchors.centerIn: parent
+                        text: root.detailsExpanded ? "Details ▴" : "Details ▾"
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 11
+                        color: root.detailsExpanded ? Config.textColor : Config.mutedColor
+                    }
+
+                    MouseArea {
+                        id: detailsMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.detailsExpanded = !root.detailsExpanded
                     }
                 }
             }
 
-            // ── Title ────────────────────────────────────────────────
-            Text {
-                textFormat: Text.PlainText
-                Layout.alignment: Qt.AlignHCenter
-                text: "Authentication Required"
-                font.family: Config.font
-                font.pixelSize: Config.fontSizeLarge
-                font.bold: true
-                color: Config.textColor
+            // ── Collapsible Action ID Readout ────────────────────────
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: (root.detailsExpanded && root.actionId !== "")
+                    ? detailsContent.implicitHeight
+                    : 0
+                visible: height > 0 || (root.detailsExpanded && root.actionId !== "")
+                clip: true
 
-                Behavior on color {
-                    ColorAnimation { duration: Config.animDuration }
+                Behavior on Layout.preferredHeight {
+                    NumberAnimation {
+                        duration: Config.animDuration
+                        easing.type: Easing.OutQuad
+                    }
+                }
+
+                ColumnLayout {
+                    id: detailsContent
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        top: parent.top
+                    }
+                    spacing: 8
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        color: Qt.alpha(Config.textColor, 0.10)
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            textFormat: Text.PlainText
+                            text: "ACTION"
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            color: Config.mutedColor
+                            Layout.alignment: Qt.AlignTop
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            text: root.actionId
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 11
+                            color: Config.subtextColor
+                            wrapMode: Text.WrapAnywhere
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        color: Qt.alpha(Config.textColor, 0.10)
+                    }
                 }
             }
 
             // ── Message ──────────────────────────────────────────────
             Text {
                 textFormat: Text.PlainText
-                Layout.alignment: Qt.AlignHCenter
                 Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: root.flow ? root.flow.message : ""
+                text: root.flow ? (root.flow.message ?? "") : ""
                 font.family: Config.font
-                font.pixelSize: Config.fontSizeNormal
+                font.pixelSize: 13
                 color: Config.subtextColor
                 wrapMode: Text.WordWrap
                 visible: text !== ""
             }
 
-            // ── Action ID ────────────────────────────────────────────
-            Text {
-                textFormat: Text.PlainText
-                Layout.alignment: Qt.AlignHCenter
+            // ── Inline Reactive Status Banner ────────────────────────
+            Rectangle {
                 Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: root.flow ? root.flow.actionId : ""
-                font.family: Config.font
-                font.pixelSize: Config.fontSizeSmall
-                color: Qt.alpha(Config.subtextColor, 0.6)
-                wrapMode: Text.WordWrap
-                visible: text !== ""
-                elide: Text.ElideMiddle
+                Layout.preferredHeight: statusBannerText.implicitHeight + 16
+                visible: root.hasStatusBanner
+                radius: 4
+                color: root.statusIsError
+                    ? Qt.alpha(Config.errorColor, 0.14)
+                    : Config.activeRowTint
+                border.width: 1
+                border.color: root.statusIsError
+                    ? Qt.alpha(Config.errorColor, 0.30)
+                    : Qt.alpha(Config.textColor, 0.10)
+
+                Behavior on color {
+                    ColorAnimation { duration: Config.animDurationShort }
+                }
+
+                Text {
+                    id: statusBannerText
+                    textFormat: Text.PlainText
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        verticalCenter: parent.verticalCenter
+                        leftMargin: 10
+                        rightMargin: 10
+                    }
+                    text: root.statusText
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.pixelSize: 11
+                    color: root.statusIsError ? Config.errorColor : Config.textColor
+                    wrapMode: Text.WordWrap
+                }
             }
 
-            // ── Supplementary message ────────────────────────────────
-            Text {
-                textFormat: Text.PlainText
-                Layout.alignment: Qt.AlignHCenter
+            // ── Verifying State ──────────────────────────────────────
+            Rectangle {
                 Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: root.flow ? (root.flow.supplementaryMessage ?? "") : ""
-                font.family: Config.font
-                font.pixelSize: Config.fontSizeSmall
-                color: (root.flow && root.flow.supplementaryIsError) ? Config.errorColor : Config.subtextColor
-                wrapMode: Text.WordWrap
-                visible: text !== ""
+                Layout.preferredHeight: 38
+                visible: root.isVerifying
+                radius: 4
+                color: Config.activeRowTint
+                border.width: 1
+                border.color: Qt.alpha(Config.textColor, 0.10)
+
+                RowLayout {
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        verticalCenter: parent.verticalCenter
+                        leftMargin: 12
+                        rightMargin: 12
+                    }
+                    spacing: 10
+
+                    Spinner {
+                        running: root.isVerifying
+                        size: 14
+                        color: Config.activeIndicatorBg
+                    }
+
+                    Text {
+                        textFormat: Text.PlainText
+                        Layout.fillWidth: true
+                        text: "Verifying…"
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 12
+                        color: Config.subtextColor
+                    }
+                }
             }
 
-            // ── Password input ───────────────────────────────────────
+            // ── Interactive Password Field ───────────────────────────
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
-                visible: root.flow ? root.flow.isResponseRequired : false
+                visible: !!(root.flow?.isResponseRequired)
 
-                // Prompt label
                 Text {
                     textFormat: Text.PlainText
-                    text: root.flow ? (root.flow.inputPrompt ?? "Password:") : "Password:"
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeSmall
-                    color: Config.subtextColor
+                    Layout.fillWidth: true
+                    text: (root.flow && root.flow.inputPrompt) ? root.flow.inputPrompt : "Password"
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.pixelSize: 11
+                    color: Config.mutedColor
+                    elide: Text.ElideRight
                 }
 
                 Rectangle {
                     id: inputContainer
 
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 40
-                    radius: Config.radius
-                    color: Config.surface1Color
-                    border.width: 2
-                    border.color: passwordInput.activeFocus ? Config.accentColor : Config.surface2Color
+                    Layout.preferredHeight: 38
+                    radius: 4
+                    color: Qt.alpha(Config.backgroundColor, 0.35)
+                    border.width: 1
+                    border.color: root.recentFailure
+                        ? Config.errorColor
+                        : (passwordInput.activeFocus
+                            ? Qt.alpha(Config.activeIndicatorBg, 0.65)
+                            : Qt.alpha(Config.textColor, 0.14))
 
                     Behavior on border.color {
-                        ColorAnimation {
-                            duration: Config.animDurationShort
-                        }
+                        ColorAnimation { duration: Config.animDurationShort }
                     }
 
-                    TextInput {
-                        id: passwordInput
-
+                    RowLayout {
                         anchors {
                             fill: parent
                             leftMargin: 12
-                            rightMargin: 12
+                            rightMargin: 6
                         }
-                        verticalAlignment: TextInput.AlignVCenter
+                        spacing: 4
 
-                        text: root.password
-                        onTextChanged: root.password = text
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
 
-                        echoMode: (root.flow && root.flow.responseVisible) ? TextInput.Normal : TextInput.Password
-                        font.family: Config.font
-                        font.pixelSize: Config.fontSizeNormal
-                        color: Config.textColor
-                        selectionColor: Config.accentColor
-                        selectedTextColor: Config.textReverseColor
-                        clip: true
+                            TextInput {
+                                id: passwordInput
 
-                        Keys.onReturnPressed: root.submitPassword()
-                        Keys.onEnterPressed: root.submitPassword()
-                        Keys.onEscapePressed: {
-                            if (root.flow)
-                                root.flow.cancelAuthenticationRequest();
+                                anchors.fill: parent
+                                verticalAlignment: TextInput.AlignVCenter
+
+                                text: root.password
+                                onTextChanged: {
+                                    root.password = text;
+                                    if (text.length > 0) {
+                                        if (root.authError !== "")
+                                            root.authError = "";
+                                        if (root.recentFailure) {
+                                            root.recentFailure = false;
+                                            failureTimer.stop();
+                                        }
+                                    }
+                                }
+
+                                echoMode: (root.flow?.responseVisible || root.showPassword)
+                                    ? TextInput.Normal
+                                    : TextInput.Password
+                                font.family: Config.font
+                                font.pixelSize: 13
+                                color: Config.textColor
+                                selectionColor: Config.activeIndicatorBg
+                                selectedTextColor: Config.activeIndicatorFg
+                                clip: true
+
+                                Keys.onReturnPressed: root.submitPassword()
+                                Keys.onEnterPressed: root.submitPassword()
+                                Keys.onEscapePressed: root.cancelAuth()
+                            }
+
+                            Text {
+                                textFormat: Text.PlainText
+                                anchors {
+                                    left: parent.left
+                                    right: parent.right
+                                    verticalCenter: parent.verticalCenter
+                                }
+                                text: "Enter password…"
+                                font.family: Config.font
+                                font.pixelSize: 13
+                                color: Qt.alpha(Config.mutedColor, 0.50)
+                                visible: passwordInput.text === ""
+                                elide: Text.ElideRight
+                            }
                         }
-                    }
 
-                    // Placeholder
-                    Text {
-                        textFormat: Text.PlainText
-                        anchors {
-                            left: parent.left
-                            leftMargin: 12
-                            verticalCenter: parent.verticalCenter
+                        // Clear button
+                        Rectangle {
+                            visible: root.password.length > 0
+                            Layout.preferredWidth: 26
+                            Layout.preferredHeight: 26
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: 4
+                            color: clearMouse.containsMouse ? Qt.alpha(Config.textColor, 0.10) : "transparent"
+
+                            Behavior on color {
+                                ColorAnimation { duration: Config.animDurationShort }
+                            }
+
+                            Text {
+                                textFormat: Text.PlainText
+                                anchors.centerIn: parent
+                                text: "×"
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 14
+                                color: clearMouse.containsMouse ? Config.textColor : Config.mutedColor
+                            }
+
+                            MouseArea {
+                                id: clearMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.password = "";
+                                    passwordInput.forceActiveFocus();
+                                }
+                            }
                         }
-                        text: "Enter password…"
-                        font.family: Config.font
-                        font.pixelSize: Config.fontSizeNormal
-                        color: Qt.alpha(Config.subtextColor, 0.4)
-                        visible: passwordInput.text === "" && !passwordInput.activeFocus
+
+                        // Password visibility toggle
+                        Rectangle {
+                            visible: !(root.flow?.responseVisible)
+                            Layout.preferredWidth: 26
+                            Layout.preferredHeight: 26
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: 4
+                            color: revealMouse.containsMouse ? Qt.alpha(Config.textColor, 0.10) : "transparent"
+
+                            Behavior on color {
+                                ColorAnimation { duration: Config.animDurationShort }
+                            }
+
+                            Text {
+                                textFormat: Text.PlainText
+                                anchors.centerIn: parent
+                                text: root.showPassword ? "󰈈" : "󰈉"
+                                font.family: Config.font
+                                font.pixelSize: 14
+                                color: root.showPassword || revealMouse.containsMouse
+                                    ? Config.textColor
+                                    : Config.mutedColor
+                            }
+
+                            MouseArea {
+                                id: revealMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.showPassword = !root.showPassword;
+                                    passwordInput.forceActiveFocus();
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // ── Buttons ──────────────────────────────────────────────
+            // ── Action Bar Hairline ──────────────────────────────────
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                Layout.topMargin: 2
+                color: Qt.alpha(Config.textColor, 0.10)
+            }
+
+            // ── Tactile Action Bar ───────────────────────────────────
             RowLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 4
-                spacing: Config.spacing
+                spacing: 8
+
+                Item {
+                    Layout.fillWidth: true
+                }
 
                 // Cancel button
                 Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 38
-                    radius: Config.radius
-                    color: cancelMouse.containsMouse ? Config.surface3Color : Config.surface2Color
+                    Layout.preferredWidth: Math.max(92, cancelLabel.implicitWidth + 28)
+                    Layout.preferredHeight: 36
+                    radius: 4
+                    color: cancelMouse.containsMouse ? Qt.alpha(Config.textColor, 0.08) : "transparent"
+                    border.width: 1
+                    border.color: Qt.alpha(Config.textColor, 0.14)
 
                     Behavior on color {
                         ColorAnimation { duration: Config.animDurationShort }
                     }
 
-                    scale: cancelMouse.pressed ? 0.97 : 1.0
+                    scale: cancelMouse.pressed ? 0.98 : 1.0
                     Behavior on scale {
                         NumberAnimation { duration: 80 }
                     }
 
                     Text {
+                        id: cancelLabel
                         textFormat: Text.PlainText
                         anchors.centerIn: parent
                         text: "Cancel"
                         font.family: Config.font
-                        font.pixelSize: Config.fontSizeNormal
-                        font.weight: Font.DemiBold
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
                         color: Config.textColor
                     }
 
@@ -385,109 +743,56 @@ PanelWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (root.flow)
-                                root.flow.cancelAuthenticationRequest();
-                        }
+                        onClicked: root.cancelAuth()
                     }
                 }
 
-                // Authenticate button
+                // Authenticate button (OP-XY inverted polarity)
                 Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 38
-                    radius: Config.radius
-                    color: authMouse.containsMouse ? Qt.lighter(Config.accentColor, 1.15) : Config.accentColor
+                    Layout.preferredWidth: Math.max(122, authLabel.implicitWidth + 28)
+                    Layout.preferredHeight: 36
+                    radius: 4
+                    color: authMouse.containsMouse && root.canSubmit
+                        ? Qt.lighter(Config.activeIndicatorBg, 1.08)
+                        : Config.activeIndicatorBg
+                    border.width: 1
+                    border.color: Config.activeIndicatorBg
+                    opacity: root.canSubmit ? 1.0 : 0.45
 
                     Behavior on color {
                         ColorAnimation { duration: Config.animDurationShort }
                     }
 
-                    scale: authMouse.pressed ? 0.97 : 1.0
+                    Behavior on opacity {
+                        NumberAnimation { duration: Config.animDurationShort }
+                    }
+
+                    scale: authMouse.pressed && root.canSubmit ? 0.98 : 1.0
                     Behavior on scale {
                         NumberAnimation { duration: 80 }
                     }
 
                     Text {
+                        id: authLabel
                         textFormat: Text.PlainText
                         anchors.centerIn: parent
-                        text: "Authenticate"
+                        text: root.isVerifying ? "Verifying…" : "Authenticate"
                         font.family: Config.font
-                        font.pixelSize: Config.fontSizeNormal
+                        font.pixelSize: 12
                         font.weight: Font.DemiBold
-                        color: Config.textReverseColor
+                        color: Config.activeIndicatorFg
                     }
 
                     MouseArea {
                         id: authMouse
-                        enabled: !!root.flow?.isResponseRequired
+                        enabled: root.canSubmit
                         anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: root.canSubmit ? Qt.PointingHandCursor : Qt.ArrowCursor
                         onClicked: root.submitPassword()
-                    }
-                }
-            }
-
-            // ── Keyboard hint ────────────────────────────────────────
-            RowLayout {
-                Layout.alignment: Qt.AlignHCenter
-                spacing: 12
-
-                Repeater {
-                    model: [
-                        { key: "Enter", label: "Submit" },
-                        { key: "Esc", label: "Cancel" }
-                    ]
-
-                    Row {
-                        required property var modelData
-                        spacing: 4
-
-                        Rectangle {
-                            width: hintKeyText.implicitWidth + 8
-                            height: 18
-                            radius: 4
-                            color: Config.surface1Color
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            Text {
-                                textFormat: Text.PlainText
-                                id: hintKeyText
-                                anchors.centerIn: parent
-                                text: modelData.key
-                                font.family: Config.font
-                                font.pixelSize: 9
-                                font.bold: true
-                                color: Config.subtextColor
-                            }
-                        }
-
-                        Text {
-                            textFormat: Text.PlainText
-                            text: modelData.label
-                            font.family: Config.font
-                            font.pixelSize: 10
-                            color: Config.mutedColor
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
                     }
                 }
             }
         }
     }
-
-    // =========================================================================
-    // FUNCTIONS
-    // =========================================================================
-
-    function submitPassword() {
-        if (!flow?.isResponseRequired || password === "")
-            return;
-        const response = password;
-        password = "";
-        flow.submit(response);
-    }
-
-    onVisibleChanged: resetResponse()
 }

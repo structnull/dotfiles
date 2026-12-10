@@ -100,32 +100,17 @@ Singleton {
         ]
     }
 
-    Process {
-        id: resumeMonitor
-        property bool awaitingSleepFlag: false
-        running: true
-        command: [
-            "dbus-monitor",
-            "--system",
-            "type='signal',interface='org.freedesktop.login1.Manager',member='PrepareForSleep',path='/org/freedesktop/login1'"
-        ]
-        stdout: SplitParser {
-            onRead: line => {
-                const trimmed = line.trim();
-                if (trimmed.includes("member=PrepareForSleep")) {
-                    resumeMonitor.awaitingSleepFlag = true;
-                    return;
-                }
-                if (!resumeMonitor.awaitingSleepFlag)
-                    return;
-                resumeMonitor.awaitingSleepFlag = false;
-                if (trimmed !== "boolean false")
-                    return;
+    function resync(): void {
+        // Re-enabling reads the wall clock now and reschedules the minute tick.
+        clock.enabled = false;
+        clock.enabled = true;
+    }
 
-                // Re-enabling reads the wall clock now and reschedules the minute tick.
-                clock.enabled = false;
-                clock.enabled = true;
-            }
+    IpcHandler {
+        target: "clock"
+
+        function resync(): void {
+            root.resync();
         }
     }
 }

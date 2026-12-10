@@ -10,6 +10,7 @@ Item {
     id: root
 
     signal closeWindow
+    signal closeImmediate
 
     readonly property string monoFont: "JetBrainsMono Nerd Font"
     readonly property color hairline: Qt.alpha(Config.textColor, 0.10)
@@ -45,8 +46,8 @@ Item {
                 icon: "󰸉"
                 accessibleLabel: "Switch wallpaper"
                 onClicked: {
-                    root.closeWindow();
-                    WallpaperService.toggle();
+                    root.closeImmediate();
+                    WallpaperService.show();
                 }
             }
 
@@ -54,7 +55,7 @@ Item {
                 icon: "⏻"
                 accessibleLabel: "Power menu"
                 onClicked: {
-                    root.closeWindow();
+                    root.closeImmediate();
                     PowerService.showOverlay();
                 }
             }

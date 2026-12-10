@@ -124,11 +124,29 @@ PanelWindow {
     }
   }
 
-  onVisibleChanged: {
-    if (visible)
-      keyHandler.forceActiveFocus()
-  }
+  onVisibleChanged: root.syncFocus()
+  Component.onCompleted: root.syncFocus()
   onWindowConnected: Qt.callLater(root.syncViewport)
+
+  function syncFocus() {
+    if (visible) {
+      focusTimer.restart()
+    } else {
+      focusTimer.stop()
+      focusGrab.active = false
+    }
+  }
+
+  Timer {
+    id: focusTimer
+    interval: 50
+    onTriggered: {
+      if (root.visible) {
+        focusGrab.active = true
+        keyHandler.forceActiveFocus()
+      }
+    }
+  }
 
   onCurrentImageChanged: {
     detailPreview.source = ""
@@ -340,8 +358,9 @@ PanelWindow {
   }
 
   HyprlandFocusGrab {
+    id: focusGrab
     windows: [root]
-    active: root.visible
+    active: false
     onCleared: WallpaperService.hide()
   }
 }

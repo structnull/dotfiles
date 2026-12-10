@@ -36,11 +36,14 @@ Singleton {
     readonly property var percentageHistory: internal.percentageHistory
     readonly property real maxObservedPowerW: internal.maxObservedPowerW
 
-    // Extended battery telemetry (health, Wh capacity, thresholds, 24h history)
-    readonly property real energyNowWh: internal.energyNowWh
-    readonly property real energyFullWh: internal.energyFullWh
+    // Extended battery telemetry (native UPowerDevice properties where available,
+    // with on-demand upower/gdbus fallback only for fields UPowerDevice omits)
+    readonly property real energyNowWh: hasBattery && mainBattery.energy > 0 ? mainBattery.energy : internal.energyNowWh
+    readonly property real energyFullWh: hasBattery && mainBattery.energyCapacity > 0 ? mainBattery.energyCapacity : internal.energyFullWh
     readonly property real energyFullDesignWh: internal.energyFullDesignWh
-    readonly property int healthPercent: internal.healthPercent
+    readonly property int healthPercent: hasBattery && mainBattery.healthSupported && mainBattery.healthPercentage > 0
+        ? Math.round(mainBattery.healthPercentage)
+        : internal.healthPercent
     readonly property real voltageV: internal.voltageV
     readonly property int cycleCount: internal.cycleCount
     readonly property int chargeStartThreshold: internal.chargeStartThreshold
@@ -384,10 +387,7 @@ Singleton {
             bat=$(upower -e 2>/dev/null | grep -iE 'battery|BAT' | head -n 1)
             [ -n "$bat" ] || exit 0
             upower -i "$bat" 2>/dev/null | awk '
-                /energy:/ { print "energy=" $2 }
-                /energy-full:/ { print "energy_full=" $2 }
                 /energy-full-design:/ { print "energy_design=" $2 }
-                /capacity:/ { gsub(/%/, "", $2); print "capacity=" $2 }
                 /voltage:/ { print "voltage=" $2 }
                 /charge-cycles:/ { print "cycles=" $2 }
                 /charge-start-threshold:/ { gsub(/%/, "", $2); print "start_thresh=" $2 }
@@ -449,8 +449,8 @@ Singleton {
         }
 
         onExited: {
-            if (internal.healthPercent <= 0 && internal.energyFullWh > 0 && internal.energyFullDesignWh > 0) {
-                internal.healthPercent = Math.round((internal.energyFullWh / internal.energyFullDesignWh) * 100);
+            if (internal.healthPercent <= 0 && root.energyFullWh > 0 && internal.energyFullDesignWh > 0) {
+                internal.healthPercent = Math.round((root.energyFullWh / internal.energyFullDesignWh) * 100);
             }
             root._buildHourlyBuckets(internal.parsedPoints);
             internal.parsedPoints = [];
@@ -476,13 +476,9 @@ Singleton {
         onTriggered: root.refreshDetails()
     }
 
-    Component.onCompleted: {
-        if (hasBattery)
-            refreshDetails();
-    }
-
+    // Defer extended upower/gdbus history queries until BatteryStatusWindow opens.
     onHasBatteryChanged: {
-        if (hasBattery)
+        if (hasBattery && detailsActive)
             refreshDetails();
     }
 

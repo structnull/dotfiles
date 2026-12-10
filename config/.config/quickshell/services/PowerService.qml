@@ -11,6 +11,7 @@ Singleton {
     property bool overlayVisible: false
     property bool overlayLoaded: false
     property string error: ""
+    readonly property bool executing: actionProcess.running
 
     function showOverlay() {
         closeDelay.stop();

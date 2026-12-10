@@ -33,16 +33,24 @@ Rectangle {
     }
     border.width: 1
     border.color: activeFocus ? Config.accentColor : highlighted ? Qt.rgba(1, 1, 1, 0.26) : "transparent"
+    scale: mouseArea.pressed ? 0.96 : 1.0
 
     Behavior on color {
         ColorAnimation {
-            duration: Config.animDuration
+            duration: Config.animMicro
         }
     }
 
     Behavior on border.color {
         ColorAnimation {
-            duration: Config.animDuration
+            duration: Config.animMicro
+        }
+    }
+
+    Behavior on scale {
+        NumberAnimation {
+            duration: Config.animMicro
+            easing.type: Easing.OutCubic
         }
     }
 

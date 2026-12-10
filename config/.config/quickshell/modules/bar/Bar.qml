@@ -37,6 +37,11 @@ Scope {
             // NameSpace
             WlrLayershell.namespace: "qs_modules"
 
+            BackgroundEffect.blurRegion: Region {
+                item: barContent
+                radius: barContent.radius
+            }
+
             // --- BAR CONFIGURATION ---
             implicitHeight: StateService.get("bar.height", 30) + (root.floatPadY * 2)
             color: "transparent"
@@ -109,13 +114,37 @@ Scope {
                         Layout.alignment: Qt.AlignVCenter
                     }
                     Item {
-                        Layout.preferredWidth: 6
+                        Layout.preferredWidth: 6 + Math.round(layoutIndicator.revealProgress * (layoutIndicator.implicitWidth + 6))
                         Layout.alignment: Qt.AlignVCenter
                     }
                     ActiveWindow {
                         maxWidth: Math.max(0, Math.min(400, centerRow.x - leftRow.x - workspaceIndicator.implicitWidth - 6
-                            - leftRow.spacing * 2 - root.gapOut))
+                            - Math.round(layoutIndicator.revealProgress * (layoutIndicator.implicitWidth + 6))
+                            - leftRow.spacing * 2 - root.gapOut - 12))
                         Layout.alignment: Qt.AlignVCenter
+                    }
+                }
+
+                LayoutIndicator {
+                    id: layoutIndicator
+                    x: leftRow.x + workspaceIndicator.implicitWidth + 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    slideFromLeft: true
+                    externalHover: workspaceRightHover.hovered
+                    z: 2
+                }
+
+                // Tight hover trigger strictly to the right of Workspaces (0px overlap on Workspaces)
+                Item {
+                    id: workspaceRightHoverZone
+                    x: leftRow.x + workspaceIndicator.implicitWidth
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: 24
+                    z: 1
+
+                    HoverHandler {
+                        id: workspaceRightHover
                     }
                 }
 

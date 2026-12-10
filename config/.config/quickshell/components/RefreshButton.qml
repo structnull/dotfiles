@@ -15,15 +15,11 @@ Rectangle {
     implicitHeight: size
     Layout.preferredWidth: size
     Layout.preferredHeight: size
-    radius: Config.radius
+    radius: 4
+    border.width: 1
+    border.color: Qt.alpha(Config.textColor, 0.14)
 
-    color: {
-        if (root.loading)
-            return Config.accentColor;
-        if (mouseArea.containsMouse)
-            return Config.surface2Color;
-        return Config.surface1Color;
-    }
+    color: mouseArea.containsMouse ? Qt.alpha(Config.textColor, 0.08) : "transparent"
 
     Behavior on color {
         ColorAnimation { duration: Config.animDurationShort }
@@ -35,7 +31,7 @@ Rectangle {
         anchors.centerIn: parent
         text: "󰑐"
         font.family: Config.font
-        font.pixelSize: Config.fontSizeIcon
+        font.pixelSize: Config.fontSizeNormal
         color: Config.textColor
         visible: !root.loading
     }
@@ -44,8 +40,8 @@ Rectangle {
     Spinner {
         anchors.centerIn: parent
         running: root.loading
-        size: Config.fontSizeIcon
-        color: Config.textReverseColor
+        size: 16
+        color: Config.textColor
     }
 
     MouseArea {
