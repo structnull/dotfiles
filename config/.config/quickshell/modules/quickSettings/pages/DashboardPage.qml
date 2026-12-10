@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import qs.config
 import qs.services
 import "../../quickSettings/"
@@ -12,6 +11,11 @@ Item {
 
     signal closeWindow
 
+    readonly property string monoFont: "JetBrainsMono Nerd Font"
+    readonly property color hairline: Qt.alpha(Config.textColor, 0.10)
+    readonly property color hairlineSubtle: Qt.alpha(Config.textColor, 0.08)
+    readonly property color hairlineControl: Qt.alpha(Config.textColor, 0.12)
+
     Layout.fillWidth: true
     implicitHeight: main.implicitHeight
 
@@ -20,100 +24,35 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        spacing: 14
+        spacing: 10
 
-        // ==================== HEADER ====================
+        // ==================== MINIMAL HEADER ====================
         RowLayout {
             Layout.fillWidth: true
-            spacing: 10
+            spacing: 6
 
-            // Username label
             Text {
-                textFormat: Text.PlainText
-                text: Quickshell.env("USER").toUpperCase()
-                font.family: Config.font
-                font.pixelSize: 13
-                font.bold: true
-                font.letterSpacing: 3
-                color: Config.mutedColor
-                opacity: 0.7
-            }
-
-            // Separator dot
-            Rectangle {
-                implicitWidth: 4
-                implicitHeight: 4
-                radius: 2
-                color: Config.accentColor
-                opacity: 0.4
-            }
-
-            // Date
-            Text {
-                textFormat: Text.PlainText
-                text: TimeService.format("ddd, dd MMM")
-                font.family: Config.font
-                font.pixelSize: 12
-                color: Config.mutedColor
-                opacity: 0.5
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: "Control"
+                font.family: Config.font
+                font.pixelSize: 15
+                font.weight: Font.DemiBold
+                color: Config.textColor
             }
 
-            // Battery indicator
-            Rectangle {
-                visible: BatteryService.hasBattery
-                Layout.preferredHeight: 30
-                Layout.preferredWidth: batteryContent.implicitWidth + 14
-                radius: Config.radius
-                color: Config.backgroundTransparentColor
-                border.width: 0.5
-                border.color: Qt.alpha(Config.textColor, 0.2)
-
-                RowLayout {
-                    id: batteryContent
-                    anchors.centerIn: parent
-                    spacing: 5
-
-                    Text {
-                        textFormat: Text.PlainText
-                        text: BatteryService.getBatteryIcon()
-                        font.family: Config.font
-                        font.pixelSize: Config.fontSizeNormal
-                        color: {
-                            if (BatteryService.isCharging)
-                                return Config.successColor;
-                            if (BatteryService.percentage < 20)
-                                return Config.errorColor;
-                            if (BatteryService.percentage < 40)
-                                return Config.warningColor;
-                            return Config.subtextColor;
-                        }
-
-                        Behavior on color {
-                            ColorAnimation {
-                                duration: Config.animDuration
-                            }
-                        }
-                    }
-
-                    Text {
-                        textFormat: Text.PlainText
-                        text: BatteryService.percentage + "%"
-                        font.family: Config.font
-                        font.pixelSize: 12
-                        font.bold: true
-                        color: Config.subtextColor
-                    }
+            HeaderActionButton {
+                icon: "󰸉"
+                accessibleLabel: "Switch wallpaper"
+                onClicked: {
+                    root.closeWindow();
+                    WallpaperService.toggle();
                 }
             }
 
-            // Power Menu
-            ClearButton {
+            HeaderActionButton {
                 icon: "⏻"
-
-                Layout.preferredWidth: 30
-                Layout.preferredHeight: 30
-
+                accessibleLabel: "Power menu"
                 onClicked: {
                     root.closeWindow();
                     PowerService.showOverlay();
@@ -121,116 +60,92 @@ Item {
             }
         }
 
-        // ==================== MEDIA ====================
+        Hairline {}
+
+        // ==================== MEDIA DECK ====================
         MediaWidget {
             Layout.fillWidth: true
         }
 
-        // ==================== CONTROLS SECTION ====================
+        Hairline {
+            visible: MprisService.hasPlayer
+        }
+
+        // ==================== CONNECTIVITY PATCHBAY ====================
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 10
+            spacing: 0
 
-            // Section label
-            Text {
-                textFormat: Text.PlainText
-                text: "CONTROLS"
-                font.family: Config.font
-                font.pixelSize: 11
-                font.bold: true
-                font.letterSpacing: 2.5
-                color: Config.mutedColor
-                opacity: 0.4
+            PatchbayRow {
+                icon: NetworkService.systemIcon
+                label: "Wi-Fi"
+                statusText: NetworkService.statusText
+                checked: NetworkService.wifiEnabled
+                onToggled: NetworkService.toggleWifi()
+                onOpenDetails: pageStack.currentIndex = 1
             }
 
-            RowLayout {
+            Rectangle {
+                visible: BluetoothService.adapter !== null
                 Layout.fillWidth: true
-                spacing: 8
+                Layout.preferredHeight: 1
+                color: root.hairlineSubtle
+            }
 
-                // WI-FI
-                QuickSettingsTile {
-                    icon: NetworkService.systemIcon
-                    label: "Wi-Fi"
-                    subLabel: NetworkService.statusText
-                    active: NetworkService.wifiEnabled
-                    hasDetails: true
-                    onToggled: NetworkService.toggleWifi()
-                    onOpenDetails: pageStack.currentIndex = 1
-                }
-
-                // BLUETOOTH
-                QuickSettingsTile {
-                    visible: BluetoothService.adapter !== null
-                    icon: BluetoothService.systemIcon
-                    label: "Bluetooth"
-                    subLabel: BluetoothService.statusText
-                    active: BluetoothService.isPowered
-                    hasDetails: true
-                    onToggled: BluetoothService.togglePower()
-                    onOpenDetails: pageStack.currentIndex = 3
-                }
-
-                // CAFFEINE
-                QuickSettingsTile {
-                    icon: ""
-                    label: "Caffeine"
-                    subLabel: CaffeineService.enabled ? "Idle inhibit on" : "Idle inhibit off"
-                    active: CaffeineService.enabled
-                    hasDetails: false
-                    onToggled: CaffeineService.toggle()
-                }
-
-                // DND
-                QuickSettingsTile {
-                    icon: NotificationService.dndEnabled ? "󰂛" : "󰂚"
-                    label: "DND"
-                    subLabel: NotificationService.dndEnabled ? "Enabled" : "Disabled"
-                    active: NotificationService.dndEnabled
-                    hasDetails: false
-                    onToggled: NotificationService.toggleDnd()
-                }
-
-                // GRAYSCALE
-                QuickSettingsTile {
-                    icon: "󰹊"
-                    label: "Grayscale"
-                    subLabel: GrayscaleService.enabled ? "Filter active" : "Filter off"
-                    active: GrayscaleService.enabled
-                    hasDetails: false
-                    onToggled: GrayscaleService.toggle()
-                }
+            PatchbayRow {
+                visible: BluetoothService.adapter !== null
+                icon: BluetoothService.systemIcon
+                label: "Bluetooth"
+                statusText: BluetoothService.statusText
+                checked: BluetoothService.isPowered
+                onToggled: BluetoothService.togglePower()
+                onOpenDetails: pageStack.currentIndex = 3
             }
         }
 
-        // ==================== THIN RULE ====================
-        Rectangle {
+        Hairline {}
+
+        // ==================== INLINE DESKTOP MODES STRIP ====================
+        RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            color: Qt.alpha(Config.textColor, 0.12)
-            opacity: 1
+            Layout.preferredHeight: 32
+            spacing: 6
+
+            ModeToggleSwitch {
+                icon: ""
+                label: "Caffeine"
+                active: CaffeineService.enabled
+                onToggled: CaffeineService.toggle()
+            }
+
+            ModeToggleSwitch {
+                icon: NotificationService.dndEnabled ? "󰂛" : "󰂚"
+                label: "DND"
+                active: NotificationService.dndEnabled
+                onToggled: NotificationService.toggleDnd()
+            }
+
+            ModeToggleSwitch {
+                icon: "󰹊"
+                label: "Grayscale"
+                active: GrayscaleService.enabled
+                onToggled: GrayscaleService.toggle()
+            }
         }
 
-        // ==================== AUDIO SECTION ====================
+        Hairline {}
+
+        // ==================== INTEGRATED PRECISION FADERS ====================
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 12
-
-            // Section label
-            Text {
-                textFormat: Text.PlainText
-                text: "AUDIO"
-                font.family: Config.font
-                font.pixelSize: 11
-                font.bold: true
-                font.letterSpacing: 2.5
-                color: Config.mutedColor
-                opacity: 0.4
-            }
+            spacing: 8
 
             QsSlider {
+                Layout.topMargin: 14
                 accessibleName: "Volume"
                 icon: AudioService.systemIcon
                 value: AudioService.volume
+                alwaysShowPercentage: true
                 hasDetails: true
                 onMoved: val => AudioService.setVolume(val)
                 onIconClicked: AudioService.toggleMute()
@@ -240,15 +155,288 @@ Item {
                 }
             }
 
-            // Brightness (only shows if available)
             QsSlider {
-                accessibleName: "Brightness"
+                Layout.topMargin: 10
                 visible: BrightnessService.available
+                accessibleName: "Brightness"
                 icon: BrightnessService.icon
                 value: BrightnessService.brightness
+                alwaysShowPercentage: true
                 onMoved: val => BrightnessService.setBrightness(val)
                 onIconClicked: BrightnessService.toggleBrightness()
             }
+        }
+    }
+
+    component Hairline: Rectangle {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 1
+        color: root.hairline
+    }
+
+    component HeaderActionButton: Rectangle {
+        id: actionBtn
+
+        property string icon: ""
+        property string accessibleLabel: ""
+        signal clicked
+
+        Layout.preferredWidth: 28
+        Layout.preferredHeight: 28
+        Layout.alignment: Qt.AlignVCenter
+        radius: 4
+        color: actionMouse.pressed
+            ? Qt.alpha(Config.textColor, 0.10)
+            : (actionMouse.containsMouse ? Qt.alpha(Config.textColor, 0.06) : "transparent")
+        border.width: 1
+        border.color: actionMouse.containsMouse ? Qt.alpha(Config.textColor, 0.24) : root.hairlineControl
+
+        scale: actionMouse.pressed ? 0.95 : 1.0
+
+        Accessible.role: Accessible.Button
+        Accessible.name: actionBtn.accessibleLabel
+
+        Behavior on color {
+            ColorAnimation {
+                duration: Config.animDurationShort
+            }
+        }
+
+        Behavior on border.color {
+            ColorAnimation {
+                duration: Config.animDurationShort
+            }
+        }
+
+        Behavior on scale {
+            NumberAnimation {
+                duration: 90
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        Text {
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            text: actionBtn.icon
+            font.family: Config.font
+            font.pixelSize: 14
+            color: actionMouse.containsMouse ? Config.textColor : Config.subtextColor
+            Accessible.ignored: true
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: Config.animDurationShort
+                }
+            }
+        }
+
+        MouseArea {
+            id: actionMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: actionBtn.clicked()
+        }
+    }
+
+    component PatchbayRow: Rectangle {
+        id: row
+
+        property string icon: ""
+        property string label: ""
+        property string statusText: ""
+        property bool checked: false
+
+        signal toggled
+        signal openDetails
+
+        Layout.fillWidth: true
+        Layout.preferredHeight: 40
+        radius: 4
+        color: rowMouse.pressed
+            ? Qt.alpha(Config.textColor, 0.08)
+            : (rowMouse.containsMouse ? Qt.alpha(Config.textColor, 0.05) : "transparent")
+
+        Accessible.role: Accessible.Button
+        Accessible.name: row.label + (row.statusText !== "" ? ", " + row.statusText : "")
+
+        Behavior on color {
+            ColorAnimation {
+                duration: Config.animDurationShort
+            }
+        }
+
+        MouseArea {
+            id: rowMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: row.openDetails()
+        }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 6
+            anchors.rightMargin: 6
+            spacing: 8
+
+            Text {
+                Layout.preferredWidth: 18
+                horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText
+                text: row.icon
+                font.family: Config.font
+                font.pixelSize: 15
+                color: row.checked ? Config.accentColor : Config.mutedColor
+                Accessible.ignored: true
+
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Config.animDurationShort
+                    }
+                }
+            }
+
+            Text {
+                textFormat: Text.PlainText
+                text: row.label
+                font.family: Config.font
+                font.pixelSize: 12
+                font.weight: Font.Medium
+                color: Config.textColor
+                Accessible.ignored: true
+            }
+
+            Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: row.statusText
+                font.family: root.monoFont
+                font.pixelSize: 11
+                color: Config.mutedColor
+                elide: Text.ElideRight
+                Accessible.ignored: true
+            }
+
+            QsSwitch {
+                Layout.alignment: Qt.AlignVCenter
+                checked: row.checked
+                onToggled: row.toggled()
+            }
+
+            Text {
+                textFormat: Text.PlainText
+                text: "›"
+                font.family: Config.font
+                font.pixelSize: 16
+                color: rowMouse.containsMouse ? Config.textColor : Config.mutedColor
+                Accessible.ignored: true
+
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Config.animDurationShort
+                    }
+                }
+            }
+        }
+    }
+
+    component ModeToggleSwitch: Rectangle {
+        id: modeBtn
+
+        property string icon: ""
+        property string label: ""
+        property bool active: false
+
+        signal toggled
+
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        Layout.preferredHeight: 32
+        radius: 4
+        clip: true
+        color: modeBtn.active
+            ? Config.activeIndicatorBg
+            : (modeMouse.pressed
+                ? Qt.alpha(Config.textColor, 0.12)
+                : (modeMouse.containsMouse ? Qt.alpha(Config.textColor, 0.08) : "transparent"))
+        border.width: 1
+        border.color: modeBtn.active
+            ? Config.activeIndicatorBg
+            : (modeMouse.containsMouse ? Qt.alpha(Config.textColor, 0.22) : root.hairlineControl)
+
+        scale: modeMouse.pressed ? 0.97 : 1.0
+
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: modeBtn.label
+        Accessible.checked: modeBtn.active
+
+        Behavior on color {
+            ColorAnimation {
+                duration: Config.animDurationShort
+            }
+        }
+
+        Behavior on border.color {
+            ColorAnimation {
+                duration: Config.animDurationShort
+            }
+        }
+
+        Behavior on scale {
+            NumberAnimation {
+                duration: 90
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        RowLayout {
+            anchors.centerIn: parent
+            spacing: 6
+
+            Text {
+                textFormat: Text.PlainText
+                text: modeBtn.icon
+                font.family: Config.font
+                font.pixelSize: 12
+                color: modeBtn.active
+                    ? Config.activeIndicatorFg
+                    : (modeMouse.containsMouse ? Config.textColor : Config.subtextColor)
+                Accessible.ignored: true
+
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Config.animDurationShort
+                    }
+                }
+            }
+
+            Text {
+                textFormat: Text.PlainText
+                text: modeBtn.label
+                font.family: Config.font
+                font.pixelSize: 11
+                font.weight: modeBtn.active ? Font.DemiBold : Font.Medium
+                color: modeBtn.active
+                    ? Config.activeIndicatorFg
+                    : (modeMouse.containsMouse ? Config.textColor : Config.subtextColor)
+                Accessible.ignored: true
+
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Config.animDurationShort
+                    }
+                }
+            }
+        }
+
+        MouseArea {
+            id: modeMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: modeBtn.toggled()
         }
     }
 }

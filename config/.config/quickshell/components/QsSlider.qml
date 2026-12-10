@@ -60,10 +60,10 @@ Item {
     signal iconClicked
     signal openDetails
 
-    implicitHeight: 40
+    implicitHeight: 34
     Layout.fillWidth: true
 
-    function clampValue(rawValue) {
+    function clampValue(rawValue: real): real {
         return Math.max(from, Math.min(to, rawValue));
     }
 
@@ -78,21 +78,21 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        spacing: 10
+        spacing: 8
 
-        // Icon button: wireframe outline
+        // Flat bare icon button
         Rectangle {
             id: iconBtn
-            Layout.fillHeight: true
-            Layout.preferredWidth: height
-            radius: Config.radius
-            color: "transparent"
-            border.width: 1
-            border.color: iconMouse.containsMouse ? Qt.alpha(Config.textColor, 0.4) : Qt.alpha(Config.textColor, 0.2)
+            visible: root.icon !== ""
+            Layout.preferredWidth: 28
+            Layout.preferredHeight: 28
+            Layout.alignment: Qt.AlignVCenter
+            radius: 4
+            color: iconMouse.containsMouse ? Qt.alpha(Config.textColor, 0.08) : "transparent"
 
-            Behavior on border.color {
+            Behavior on color {
                 ColorAnimation {
-                    duration: 150
+                    duration: Config.animDurationShort
                 }
             }
 
@@ -101,20 +101,19 @@ Item {
                 anchors.centerIn: parent
                 text: root.icon
                 font.family: Config.font
-                font.pixelSize: Config.fontSizeLarge
-                font.bold: true
-                color: Config.textColor
+                font.pixelSize: 15
+                color: iconMouse.containsMouse ? Config.textColor : Config.subtextColor
 
-                scale: iconMouse.pressed ? 0.85 : 1.0
+                scale: iconMouse.pressed ? 0.88 : 1.0
                 Behavior on scale {
                     NumberAnimation {
-                        duration: 100
+                        duration: Config.animDurationShort
                     }
                 }
 
                 Behavior on color {
                     ColorAnimation {
-                        duration: 150
+                        duration: Config.animDurationShort
                     }
                 }
             }
@@ -128,132 +127,76 @@ Item {
             }
         }
 
-        // Slider track area
+        // Precision rail slider area
         Item {
             id: sliderContainer
             Layout.fillWidth: true
-            Layout.preferredHeight: parent.height
+            Layout.fillHeight: true
 
             readonly property real percent: {
-                var p = (root.visualValue - root.from) / (root.to - root.from);
+                const span = root.to - root.from;
+                if (span === 0)
+                    return 0;
+                const p = (root.visualValue - root.from) / span;
                 return Math.max(0, Math.min(1, p));
             }
 
-            // Background track line
+            // Razor-thin 3px precision track
             Rectangle {
                 id: track
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                height: 2
-                radius: 1
-                color: Qt.alpha(Config.textColor, 0.15)
+                anchors.verticalCenterOffset: -1
+                height: 3
+                radius: 1.5
+                color: Qt.alpha(Config.textColor, 0.14)
             }
 
-            // Fill line
+            // Solid active fill
             Rectangle {
                 id: fill
                 anchors.left: track.left
                 anchors.verticalCenter: track.verticalCenter
                 height: track.height
-                radius: 1
+                radius: track.radius
                 width: track.width * sliderContainer.percent
                 color: root.fillColor
             }
 
-            // Tick dots at 0%, 25%, 50%, 75%, 100%
+            // 25% / 50% / 75% hairline ruler ticks underneath
             Repeater {
-                model: 5
+                model: 3
 
                 Rectangle {
                     required property int index
 
-                    readonly property real tickPos: index / 4
+                    readonly property real tickPos: (index + 1) / 4
                     readonly property bool active: tickPos <= sliderContainer.percent
 
-                    x: track.x + (track.width * tickPos) - (width / 2)
-                    y: track.y + (track.height - height) / 2
-                    width: 4
-                    height: 4
-                    radius: 2
-                    color: active ? root.fillColor : Qt.alpha(Config.textColor, 0.2)
-                    opacity: 0.5
-
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: Config.animDuration
-                        }
-                    }
+                    x: Math.round(track.x + track.width * tickPos)
+                    y: track.y + track.height + 3
+                    width: 1
+                    height: 2
+                    color: active ? Qt.alpha(root.fillColor, 0.55) : Qt.alpha(Config.textColor, 0.22)
                 }
             }
 
-            // Handle: outlined circle with center dot
-            Item {
-                id: handle
+            // Precision vertical needle cap
+            Rectangle {
+                id: needle
                 x: Math.max(0, Math.min(track.width - width, track.width * sliderContainer.percent - width / 2))
                 y: track.y + (track.height - height) / 2
-                width: 14
-                height: 14
+                width: 2
+                height: (sliderMouse.pressed || sliderMouse.containsMouse) ? 12 : 10
+                radius: 1
+                color: root.activeFocus ? Config.textColor : root.fillColor
 
-                Rectangle {
-                    anchors.fill: parent
-                    radius: parent.width / 2
-                    color: "transparent"
-                    border.width: 1.5
-                    border.color: root.activeFocus ? Config.textColor : root.fillColor
-
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 4
-                        height: 4
-                        radius: 2
-                        color: root.fillColor
-                    }
-                }
-
-                scale: sliderMouse.pressed ? 1.3 : (sliderMouse.containsMouse ? 1.15 : 1.0)
-                Behavior on scale {
+                Behavior on height {
                     NumberAnimation {
-                        duration: 150
+                        duration: Config.animDurationShort
                         easing.type: Easing.OutCubic
                     }
-                }
-            }
-
-            // Floating percentage tooltip
-            Rectangle {
-                id: percentTooltip
-                visible: root.showPercentage
-                x: handle.x + (handle.width - width) / 2
-                y: handle.y - height - 8
-                width: percentText.implicitWidth + 12
-                height: 20
-                radius: 4
-                color: Config.surface0Color
-                border.width: 0.5
-                border.color: Qt.alpha(Config.textColor, 0.2)
-
-                opacity: (sliderMouse.containsMouse || sliderMouse.pressed || root.alwaysShowPercentage) ? 1.0 : 0.0
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: 150
-                    }
-                }
-
-                Text {
-                    textFormat: Text.PlainText
-                    id: percentText
-                    anchors.centerIn: parent
-                    text: {
-                        if (root.percentageFromRawValue)
-                            return Math.round(root.visualValue * 100) + "%";
-                        return Math.round(((root.visualValue - root.from) / (root.to - root.from)) * 100) + "%";
-                    }
-                    font.family: Config.font
-                    font.bold: true
-                    font.pixelSize: 10
-                    color: Config.subtextColor
                 }
             }
 
@@ -262,42 +205,77 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
+                preventStealing: true
 
-                function updateFromMouse(mouseX) {
-                    let percent = mouseX / width;
-                    percent = Math.max(0, Math.min(1, percent));
-                    let val = root.from + (root.to - root.from) * percent;
-                    root.moveTo(val);
+                function updateFromMouse(mouseX: real) {
+                    if (width <= 0)
+                        return;
+                    const pct = Math.max(0, Math.min(1, mouseX / width));
+                    root.moveTo(root.from + (root.to - root.from) * pct);
                 }
 
-                preventStealing: true
                 onPressed: mouse => updateFromMouse(mouse.x)
                 onPositionChanged: mouse => {
                     if (pressed)
                         updateFromMouse(mouse.x);
                 }
-
                 onWheel: wheel => {
-                    if (wheel.angleDelta.y !== 0)
+                    if (wheel.angleDelta.y !== 0) {
                         root.stepBy(wheel.angleDelta.y > 0 ? 1 : -1);
+                        wheel.accepted = true;
+                    }
                 }
             }
         }
 
-        // Details button: wireframe outline
+        // Fixed-width tabular monospace percentage readout
+        Text {
+            id: percentReadout
+            visible: root.showPercentage
+            opacity: (root.alwaysShowPercentage || sliderMouse.containsMouse || sliderMouse.pressed) ? 1.0 : 0.0
+            Layout.preferredWidth: 34
+            Layout.alignment: Qt.AlignVCenter
+            horizontalAlignment: Text.AlignRight
+            textFormat: Text.PlainText
+            text: {
+                if (root.percentageFromRawValue)
+                    return Math.round(root.visualValue * 100) + "%";
+                const span = root.to - root.from;
+                if (span === 0)
+                    return "0%";
+                return Math.round(((root.visualValue - root.from) / span) * 100) + "%";
+            }
+            font.family: "JetBrainsMono Nerd Font"
+            font.pixelSize: 11
+            font.weight: Font.Medium
+            color: (sliderMouse.containsMouse || sliderMouse.pressed) ? Config.textColor : Config.mutedColor
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Config.animDurationShort
+                }
+            }
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: Config.animDurationShort
+                }
+            }
+        }
+
+        // Flat details button
         Rectangle {
             id: detailsBtn
             visible: root.hasDetails
-            Layout.fillHeight: true
-            Layout.preferredWidth: height
-            radius: Config.radius
-            color: "transparent"
-            border.width: 1
-            border.color: detailsMouse.containsMouse ? Qt.alpha(Config.textColor, 0.4) : Qt.alpha(Config.textColor, 0.2)
+            Layout.preferredWidth: 26
+            Layout.preferredHeight: 26
+            Layout.alignment: Qt.AlignVCenter
+            radius: 4
+            color: detailsMouse.containsMouse ? Qt.alpha(Config.textColor, 0.08) : "transparent"
 
-            Behavior on border.color {
+            Behavior on color {
                 ColorAnimation {
-                    duration: 150
+                    duration: Config.animDurationShort
                 }
             }
 
@@ -306,20 +284,19 @@ Item {
                 anchors.centerIn: parent
                 text: root.detailsIcon
                 font.family: Config.font
-                font.pixelSize: Config.fontSizeLarge
-                font.bold: true
-                color: detailsMouse.containsMouse ? Config.textColor : Qt.alpha(Config.textColor, 0.7)
+                font.pixelSize: 14
+                color: detailsMouse.containsMouse ? Config.textColor : Config.mutedColor
 
-                scale: detailsMouse.pressed ? 0.85 : 1.0
+                scale: detailsMouse.pressed ? 0.88 : 1.0
                 Behavior on scale {
                     NumberAnimation {
-                        duration: 100
+                        duration: Config.animDurationShort
                     }
                 }
 
                 Behavior on color {
                     ColorAnimation {
-                        duration: 150
+                        duration: Config.animDurationShort
                     }
                 }
             }

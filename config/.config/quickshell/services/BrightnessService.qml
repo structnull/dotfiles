@@ -223,7 +223,6 @@ Singleton {
                 root.backlightDevice = device;
                 root.hasBacklight = true;
                 root.readMaxBrightness();
-                root.readBrightness();
             }
         }
     }
@@ -273,14 +272,6 @@ Singleton {
                 brightnessSettleTimer.restart();
             }
         }
-    }
-
-    // Some sysfs changes do not emit inotify events.
-    Timer {
-        interval: 10000
-        repeat: true
-        running: root.available
-        onTriggered: brightnessFile.reload()
     }
 
     Timer {

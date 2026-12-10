@@ -7,7 +7,11 @@ import "../../components/"
 
 BarButton {
     id: root
-    accessibleName: "Calendar"
+    accessibleName: TimeService.timerRunning
+        ? "Calendar, timer " + TimeService.timerFormatted
+        : "Calendar"
+
+    readonly property string monoFont: "JetBrainsMono Nerd Font"
 
     property bool popupLoaded: false
     readonly property var popupWindow: calendarLoader.active ? calendarLoader.item : null
@@ -25,21 +29,37 @@ BarButton {
     }
 
     active: popupWindow?.visible ?? false
-    contentItem: clockText
+    contentItem: clockRow
     onClicked: togglePopup()
 
-    Text {
-        textFormat: Text.PlainText
-        id: clockText
+    Row {
+        id: clockRow
         anchors.centerIn: parent
-        text: TimeService.format("hh:mm AP")
-        font.family: Config.font
-        font.pixelSize: Config.fontSizeNormal
-        font.bold: true
-        color: root.active ? Config.accentColor : Config.textColor
+        spacing: 0
 
-        Behavior on color {
-            ColorAnimation { duration: Config.animDuration }
+        Text {
+            id: clockText
+            textFormat: Text.PlainText
+            text: TimeService.format("hh:mm AP")
+            font.family: root.monoFont
+            font.pixelSize: Config.fontSizeNormal
+            font.weight: Font.Bold
+            color: root.active ? Config.accentColor : Config.textColor
+
+            Behavior on color {
+                ColorAnimation { duration: Config.animDuration }
+            }
+        }
+
+        Text {
+            id: timerInlineText
+            visible: TimeService.timerRunning
+            textFormat: Text.PlainText
+            text: " · " + TimeService.timerFormatted
+            font.family: root.monoFont
+            font.pixelSize: Config.fontSizeNormal
+            font.weight: Font.DemiBold
+            color: Config.accentColor
         }
     }
 
@@ -49,7 +69,8 @@ BarButton {
         source: "./CalendarWindow.qml"
 
         onActiveChanged: {
-            if (!active) return;
+            if (!active)
+                return;
             item.anchorItem = root;
             item.visible = true;
         }

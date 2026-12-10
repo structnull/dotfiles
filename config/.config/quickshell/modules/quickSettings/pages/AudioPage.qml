@@ -33,7 +33,7 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Config.surface1Color
+            color: Qt.alpha(Config.textColor, 0.10)
         }
 
         Flickable {
@@ -43,74 +43,180 @@ Item {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             contentWidth: width
-            contentHeight: contentColumn.implicitHeight + 28
+            contentHeight: contentColumn.implicitHeight + 16
 
             Column {
                 id: contentColumn
-                x: 10
-                y: 10
-                width: Math.max(0, scroll.width - 20)
+                x: 0
+                y: 4
+                width: scroll.width
                 spacing: 14
 
                 Column {
                     width: parent.width
-                    spacing: 8
+                    spacing: 6
 
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "Output"
-                        color: Config.textColor
-                        font.family: Config.font
-                        font.bold: true
-                        font.pixelSize: Config.fontSizeNormal
-                    }
-
-                    Text {
-                        textFormat: Text.PlainText
-                        text: AudioService.outputStatusText
-                        color: Config.subtextColor
-                        font.family: Config.font
-                        font.pixelSize: Config.fontSizeSmall
-                        elide: Text.ElideRight
+                    RowLayout {
                         width: parent.width
+                        spacing: 8
+
+                        Text {
+                            textFormat: Text.PlainText
+                            text: "OUTPUT"
+                            color: Config.mutedColor
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.bold: true
+                            font.pixelSize: 11
+                            font.letterSpacing: 1.4
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignRight
+                            text: AudioService.outputStatusText
+                            color: Config.subtextColor
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
                     }
 
                     Rectangle {
                         visible: AudioService.outputDevices.length === 0
                         width: parent.width
-                        height: 46
-                        radius: Config.radiusLarge
-                        color: Qt.alpha(Config.surface1Color, 0.6)
+                        height: 44
+                        radius: 4
+                        color: "transparent"
 
                         Text {
                             textFormat: Text.PlainText
                             anchors.centerIn: parent
                             text: "No output devices found"
-                            color: Config.subtextColor
-                            font.family: Config.font
-                            font.pixelSize: Config.fontSizeSmall
+                            color: Config.mutedColor
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 11
+                        }
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 1
+                            color: Qt.alpha(Config.textColor, 0.08)
                         }
                     }
 
                     Column {
                         id: outputColumn
                         width: parent.width
-                        spacing: 8
+                        spacing: 2
 
                         Repeater {
                             model: ScriptModel { comparisonMode: ObjectComparison.Structure; values: AudioService.outputDevices }
 
-                            DeviceCard {
+                            Rectangle {
+                                id: outputRow
                                 required property var modelData
+                                readonly property bool active: Boolean(modelData.isDefault)
+                                readonly property bool switching: AudioService.switchingOutputName === modelData.nodeName
+                                readonly property string statusText: switching ? "SWITCHING..." : (active ? "ACTIVE" : "")
 
                                 width: outputColumn.width
-                                title: modelData.name
-                                subtitle: modelData.subtitle
-                                icon: modelData.icon
-                                active: modelData.isDefault
-                                connecting: AudioService.switchingOutputName === modelData.nodeName
-                                statusText: connecting ? "Switching..." : (active ? "Default" : "")
-                                onClicked: AudioService.setDefaultOutput(modelData.nodeName)
+                                height: 44
+                                radius: 4
+                                color: outputRow.active
+                                    ? Config.activeRowTint
+                                    : (outputMouse.containsMouse ? Qt.alpha(Config.textColor, 0.06) : "transparent")
+
+                                Behavior on color {
+                                    ColorAnimation {
+                                        duration: Config.animDurationShort
+                                    }
+                                }
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    spacing: 10
+
+                                    Item {
+                                        Layout.preferredWidth: 22
+                                        Layout.preferredHeight: 22
+
+                                        Text {
+                                            textFormat: Text.PlainText
+                                            anchors.centerIn: parent
+                                            visible: !outputRow.switching
+                                            text: outputRow.modelData.icon || ""
+                                            font.family: Config.font
+                                            font.pixelSize: Config.fontSizeIconSmall
+                                            color: outputRow.active ? Config.textColor : Config.subtextColor
+                                        }
+
+                                        Spinner {
+                                            anchors.centerIn: parent
+                                            running: outputRow.switching
+                                            color: Config.warningColor
+                                            size: 14
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 1
+
+                                        Text {
+                                            textFormat: Text.PlainText
+                                            Layout.fillWidth: true
+                                            text: outputRow.modelData.name || ""
+                                            color: outputRow.active ? Config.textColor : Config.subtextColor
+                                            font.family: Config.font
+                                            font.weight: outputRow.active ? Font.DemiBold : Font.Normal
+                                            font.pixelSize: Config.fontSizeSmall + 1
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            textFormat: Text.PlainText
+                                            Layout.fillWidth: true
+                                            visible: Boolean(outputRow.modelData.subtitle)
+                                            text: outputRow.modelData.subtitle || ""
+                                            color: Config.mutedColor
+                                            font.family: "JetBrainsMono Nerd Font"
+                                            font.pixelSize: 11
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        visible: outputRow.statusText !== ""
+                                        text: outputRow.statusText
+                                        color: outputRow.switching ? Config.warningColor : Config.textColor
+                                        font.family: "JetBrainsMono Nerd Font"
+                                        font.weight: Font.DemiBold
+                                        font.pixelSize: 11
+                                        font.letterSpacing: 0.8
+                                    }
+                                }
+
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    height: 1
+                                    color: Qt.alpha(Config.textColor, 0.08)
+                                }
+
+                                MouseArea {
+                                    id: outputMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: AudioService.setDefaultOutput(outputRow.modelData.nodeName)
+                                }
                             }
                         }
                     }
@@ -119,30 +225,37 @@ Item {
                 Rectangle {
                     width: parent.width
                     height: 1
-                    color: Config.surface1Color
+                    color: Qt.alpha(Config.textColor, 0.10)
                 }
 
                 Column {
                     width: parent.width
-                    spacing: 8
+                    spacing: 6
 
-                    Text {
-                        textFormat: Text.PlainText
-                        text: "Input"
-                        color: Config.textColor
-                        font.family: Config.font
-                        font.bold: true
-                        font.pixelSize: Config.fontSizeNormal
-                    }
-
-                    Text {
-                        textFormat: Text.PlainText
-                        text: AudioService.inputStatusText
-                        color: Config.subtextColor
-                        font.family: Config.font
-                        font.pixelSize: Config.fontSizeSmall
-                        elide: Text.ElideRight
+                    RowLayout {
                         width: parent.width
+                        spacing: 8
+
+                        Text {
+                            textFormat: Text.PlainText
+                            text: "INPUT"
+                            color: Config.mutedColor
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.bold: true
+                            font.pixelSize: 11
+                            font.letterSpacing: 1.4
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignRight
+                            text: AudioService.inputStatusText
+                            color: Config.subtextColor
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
                     }
 
                     Item {
@@ -193,9 +306,9 @@ Item {
                                     id: micTrack
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: parent.width
-                                    height: 6
-                                    radius: 3
-                                    color: Qt.alpha(Config.surface2Color, 0.9)
+                                    height: 4
+                                    radius: 2
+                                    color: Qt.alpha(Config.textColor, 0.12)
                                 }
 
                                 Rectangle {
@@ -272,8 +385,8 @@ Item {
                                 horizontalAlignment: Text.AlignRight
                                 text: AudioService.sourcePercentage + "%"
                                 color: Config.subtextColor
-                                font.family: Config.font
-                                font.pixelSize: Config.fontSizeSmall
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 11
                                 Layout.alignment: Qt.AlignVCenter
                             }
                         }
@@ -282,39 +395,138 @@ Item {
                     Rectangle {
                         visible: AudioService.inputDevices.length === 0
                         width: parent.width
-                        height: 46
-                        radius: Config.radiusLarge
-                        color: Qt.alpha(Config.surface1Color, 0.6)
+                        height: 44
+                        radius: 4
+                        color: "transparent"
 
                         Text {
                             textFormat: Text.PlainText
                             anchors.centerIn: parent
                             text: "No input devices found"
-                            color: Config.subtextColor
-                            font.family: Config.font
-                            font.pixelSize: Config.fontSizeSmall
+                            color: Config.mutedColor
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 11
+                        }
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 1
+                            color: Qt.alpha(Config.textColor, 0.08)
                         }
                     }
 
                     Column {
                         id: inputColumn
                         width: parent.width
-                        spacing: 8
+                        spacing: 2
 
                         Repeater {
                             model: ScriptModel { comparisonMode: ObjectComparison.Structure; values: AudioService.inputDevices }
 
-                            DeviceCard {
+                            Rectangle {
+                                id: inputRow
                                 required property var modelData
+                                readonly property bool active: Boolean(modelData.isDefault)
+                                readonly property bool switching: AudioService.switchingInputName === modelData.nodeName
+                                readonly property string statusText: switching ? "SWITCHING..." : (active ? "ACTIVE" : "")
 
                                 width: inputColumn.width
-                                title: modelData.name
-                                subtitle: modelData.subtitle
-                                icon: modelData.icon
-                                active: modelData.isDefault
-                                connecting: AudioService.switchingInputName === modelData.nodeName
-                                statusText: connecting ? "Switching..." : (active ? "Default" : "")
-                                onClicked: AudioService.setDefaultInput(modelData.nodeName)
+                                height: 44
+                                radius: 4
+                                color: inputRow.active
+                                    ? Config.activeRowTint
+                                    : (inputMouse.containsMouse ? Qt.alpha(Config.textColor, 0.06) : "transparent")
+
+                                Behavior on color {
+                                    ColorAnimation {
+                                        duration: Config.animDurationShort
+                                    }
+                                }
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    spacing: 10
+
+                                    Item {
+                                        Layout.preferredWidth: 22
+                                        Layout.preferredHeight: 22
+
+                                        Text {
+                                            textFormat: Text.PlainText
+                                            anchors.centerIn: parent
+                                            visible: !inputRow.switching
+                                            text: inputRow.modelData.icon || ""
+                                            font.family: Config.font
+                                            font.pixelSize: Config.fontSizeIconSmall
+                                            color: inputRow.active ? Config.textColor : Config.subtextColor
+                                        }
+
+                                        Spinner {
+                                            anchors.centerIn: parent
+                                            running: inputRow.switching
+                                            color: Config.warningColor
+                                            size: 14
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 1
+
+                                        Text {
+                                            textFormat: Text.PlainText
+                                            Layout.fillWidth: true
+                                            text: inputRow.modelData.name || ""
+                                            color: inputRow.active ? Config.textColor : Config.subtextColor
+                                            font.family: Config.font
+                                            font.weight: inputRow.active ? Font.DemiBold : Font.Normal
+                                            font.pixelSize: Config.fontSizeSmall + 1
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            textFormat: Text.PlainText
+                                            Layout.fillWidth: true
+                                            visible: Boolean(inputRow.modelData.subtitle)
+                                            text: inputRow.modelData.subtitle || ""
+                                            color: Config.mutedColor
+                                            font.family: "JetBrainsMono Nerd Font"
+                                            font.pixelSize: 11
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        visible: inputRow.statusText !== ""
+                                        text: inputRow.statusText
+                                        color: inputRow.switching ? Config.warningColor : Config.textColor
+                                        font.family: "JetBrainsMono Nerd Font"
+                                        font.weight: Font.DemiBold
+                                        font.pixelSize: 11
+                                        font.letterSpacing: 0.8
+                                    }
+                                }
+
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    height: 1
+                                    color: Qt.alpha(Config.textColor, 0.08)
+                                }
+
+                                MouseArea {
+                                    id: inputMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: AudioService.setDefaultInput(inputRow.modelData.nodeName)
+                                }
                             }
                         }
                     }

@@ -20,20 +20,28 @@ Singleton {
     // Property to know if we are visible to others (useful for the UI)
     readonly property bool isDiscoverable: (adapter && adapter.discoverable) === true
 
+    // List of connected devices only (computed directly without triggering devicesList sort)
+    readonly property var connectedDevices: {
+        if (!adapter || !adapter.devices)
+            return [];
+        const devices = adapter.devices.values;
+        const result = [];
+        for (let i = 0; i < devices.length; ++i) {
+            if (devices[i].connected)
+                result.push(devices[i]);
+        }
+        return result;
+    }
+
     // Icon for the current bluetooth status
     readonly property string systemIcon: {
         if (!isPowered)
             return "󰂲";
 
-        if (devicesList.some(dev => dev.connected))
+        if (connectedDevices.length > 0)
             return "󰂱";
 
         return "";
-    }
-
-    // List of connected devices only
-    readonly property var connectedDevices: {
-        return devicesList.filter(dev => dev.connected);
     }
 
     // Smart text (For the Dashboard sublabel)

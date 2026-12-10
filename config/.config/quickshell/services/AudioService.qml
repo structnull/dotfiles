@@ -21,7 +21,9 @@ Singleton {
         active: root.audioPageConsumers > 0
         model: ScriptModel {
             comparisonMode: ObjectComparison.Identity
-            values: Pipewire.nodes.values.filter(node => node && !node.isStream && node.audio)
+            values: root.audioPageConsumers > 0
+                ? Pipewire.nodes.values.filter(node => node && !node.isStream && node.audio)
+                : []
         }
         delegate: Connections {
             required property PwNode modelData
@@ -501,14 +503,10 @@ Singleton {
     }
 
     onSinkChanged: {
-        refreshOutputType();
         refreshPortHintFromProperties();
         Qt.callLater(rebuildDeviceLists);
     }
-    onSinkReadyChanged: {
-        refreshOutputType();
-        refreshPortHintFromProperties();
-    }
+    onSinkReadyChanged: refreshPortHintFromProperties()
     onLiveVolumeChanged: {
         if (!isNaN(liveVolume))
             lastKnownVolume = liveVolume;
@@ -519,13 +517,9 @@ Singleton {
     }
     onSourceChanged: Qt.callLater(rebuildDeviceLists)
     onOutputDescriptorChanged: refreshOutputType()
-    onSinkPropsDescriptorChanged: {
-        refreshOutputType();
-        refreshPortHintFromProperties();
-    }
+    onSinkPropsDescriptorChanged: refreshPortHintFromProperties()
 
     Component.onCompleted: {
-        refreshOutputType();
         refreshPortHintFromProperties();
         rebuildDeviceLists();
     }

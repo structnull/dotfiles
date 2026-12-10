@@ -15,6 +15,9 @@ Singleton {
 
     readonly property int cpuUsage: internal.cpuUsage
     readonly property int cpuTemp: internal.cpuTemp
+    readonly property var cpuCoreUsages: internal.cpuCoreUsages
+    readonly property var cpuHistory: internal.cpuHistory
+    readonly property string loadAverage: internal.loadAverage
     property bool active: false
     property int visibleWindows: 0
 
@@ -28,6 +31,45 @@ Singleton {
         visibleWindows = Math.max(0, visibleWindows - 1);
         if (visibleWindows === 0)
             active = false;
+    }
+
+    // ========================================================================
+    // PROCESS MONITORING PROPERTIES
+    // ========================================================================
+
+    readonly property var topProcesses: internal.topProcesses
+    property string processSortBy: "cpu" // "cpu" | "mem"
+    property bool procsActive: false
+    property int visibleProcsConsumers: 0
+
+    function acquireProcs() {
+        visibleProcsConsumers++;
+        if (visibleProcsConsumers === 1)
+            procsActive = true;
+    }
+
+    function releaseProcs() {
+        visibleProcsConsumers = Math.max(0, visibleProcsConsumers - 1);
+        if (visibleProcsConsumers === 0)
+            procsActive = false;
+    }
+
+    function setProcessSort(mode) {
+        if (mode !== "cpu" && mode !== "mem")
+            return;
+        if (processSortBy === mode)
+            return;
+        processSortBy = mode;
+        if (root.active && root.procsActive)
+            _readProcesses(true);
+    }
+
+    onProcsActiveChanged: {
+        if (procsActive && active) {
+            _readProcesses(true);
+        } else if (!procsActive) {
+            updateProcs.running = false;
+        }
     }
 
     // ========================================================================
@@ -65,25 +107,31 @@ Singleton {
     }
 
     function _triggerGpuUpdate() {
-        if (!active)
+        if (!active || !gpuMonitorEnabled)
             return;
-        if (internal.gpuType === "nvidia" && internal.nvidiaId && !updateNvidiaGpu.running) {
-            updateNvidiaGpu.running = true;
-        } else if (internal.gpuType === "amd") {
-            gpuUsageFile.reload();
-            gpuTempFile.reload();
+        if (internal.gpuType === "amd") {
+            if (gpuUsagePath !== "")
+                gpuUsageFile.reload();
+            if (gpuTempPath !== "")
+                gpuTempFile.reload();
         } else if (internal.gpuType === "intel") {
-            gpuTempFile.reload();
+            if (gpuTempPath !== "")
+                gpuTempFile.reload();
         }
     }
 
     // ========================================================================
-    // RAM PROPERTIES
+    // RAM & SWAP PROPERTIES
     // ========================================================================
 
     readonly property int ramUsage: internal.ramUsage
     readonly property string ramUsed: internal.ramUsed   // GiB, e.g. "5.2"
     readonly property string ramTotal: internal.ramTotal  // GiB, e.g. "15.8"
+
+    readonly property int swapUsage: internal.swapUsage
+    readonly property string swapUsed: internal.swapUsed
+    readonly property string swapTotal: internal.swapTotal
+    readonly property bool hasSwap: internal.hasSwap
 
     // ========================================================================
     // DISK PROPERTIES
@@ -116,6 +164,9 @@ Singleton {
         // CPU
         property int cpuUsage: 0
         property int cpuTemp: 0
+        property var cpuCoreUsages: []
+        property var cpuHistory: []
+        property string loadAverage: "0.00 · 0.00 · 0.00"
 
         // GPU
         property int gpuUsage: 0
@@ -128,16 +179,22 @@ Singleton {
         // CPU calculation state
         property real prevTotal: 0
         property real prevIdle: 0
+        property var prevCoreTotals: []
+        property var prevCoreIdles: []
 
-        // RAM
+        // RAM & Swap
         property int ramUsage: 0
-        property string ramUsed: "0"
-        property string ramTotal: "0"
+        property string ramUsed: "0.0"
+        property string ramTotal: "0.0"
+        property int swapUsage: 0
+        property string swapUsed: "0.0"
+        property string swapTotal: "0.0"
+        property bool hasSwap: false
 
         // Disk
         property int diskUsage: 0
-        property string diskUsed: "0"
-        property string diskTotal: "0"
+        property string diskUsed: "0.0"
+        property string diskTotal: "0.0"
 
         // Network
         property string networkDown: "0 B/s"
@@ -147,6 +204,13 @@ Singleton {
 
         // Uptime
         property string uptime: "0m"
+
+        // Processes
+        property var topProcesses: []
+        property var procBuffer: []
+
+        // Sensor detection state
+        property bool sensorsDetected: false
     }
 
     // ========================================================================
@@ -157,28 +221,49 @@ Singleton {
     property string gpuUsagePath: ""
     property string gpuTempPath: ""
 
-    Component.onCompleted: detectSensors.running = true
-
     onActiveChanged: {
         internal.prevNetworkSampleMs = 0;
         internal.previousInterfaces = new Map();
         internal.prevTotal = 0;
         internal.prevIdle = 0;
-        if (active)
+        internal.prevCoreTotals = [];
+        internal.prevCoreIdles = [];
+        if (active) {
             triggerFullUpdate();
+            initialDeltaTimer.restart();
+            if (procsActive)
+                _readProcesses(true);
+        } else {
+            initialDeltaTimer.stop();
+            updateProcs.running = false;
+        }
     }
 
     function triggerFullUpdate() {
-        _readCpuStats();
-        _readCoreStats();
+        if (!internal.sensorsDetected && !detectSensors.running) {
+            internal.sensorsDetected = true;
+            detectSensors.running = true;
+        }
         updateDisk.running = true;
-        if (gpuMonitorEnabled)
-            _triggerGpuUpdate();
     }
 
     // ========================================================================
-    // UPDATE TIMER
+    // UPDATE TIMERS
     // ========================================================================
+
+    // Fast one-shot delta tick on open so CPU% and Network populate quickly
+    // after the initial preload baseline instead of waiting a full 1s / 4s.
+    Timer {
+        id: initialDeltaTimer
+        interval: 400
+        repeat: false
+        onTriggered: {
+            if (!root.active)
+                return;
+            cpuFile.reload();
+            networkFile.reload();
+        }
+    }
 
     Timer {
         interval: 1000
@@ -200,12 +285,23 @@ Singleton {
         }
     }
 
-    // Disk updates less frequently
+    // Disk and uptime update less frequently
     Timer {
         interval: 60000
         running: root.active
         repeat: true
-        onTriggered: updateDisk.running = true
+        onTriggered: {
+            updateDisk.running = true;
+            uptimeFile.reload();
+        }
+    }
+
+    // Top processes only polled while both window and procs view are active
+    Timer {
+        interval: 2000
+        running: root.active && root.procsActive
+        repeat: true
+        onTriggered: root._readProcesses(false)
     }
 
     // ========================================================================
@@ -225,6 +321,26 @@ Singleton {
 
     function _formatGiB(bytes) {
         return (bytes / 1073741824).toFixed(1);
+    }
+
+    function _formatRssKb(kb) {
+        if (kb >= 1048576)
+            return (kb / 1048576).toFixed(1) + " GB";
+        if (kb >= 1024)
+            return Math.round(kb / 1024) + " MB";
+        return kb + " KB";
+    }
+
+    function _readProcesses(restartIfRunning) {
+        if (!root.active || !root.procsActive)
+            return;
+        if (updateProcs.running) {
+            if (!restartIfRunning)
+                return;
+            updateProcs.running = false;
+        }
+        internal.procBuffer = [];
+        updateProcs.running = true;
     }
 
     // ========================================================================
@@ -300,18 +416,15 @@ Singleton {
         }
         onExited: {
             if (root.active) {
-                cpuTempFile.reload();
+                if (root.cpuTempPath !== "")
+                    cpuTempFile.reload();
                 if (root.gpuMonitorEnabled)
                     root._triggerGpuUpdate();
             }
         }
     }
 
-    function _applyCpuSnapshot(parts) {
-        const offset = parts[1] === "cpu" ? 2 : 1;
-        if (parts.length < offset + 8)
-            return;
-
+    function _parseCpuTotals(parts, offset) {
         const user = parseFloat(parts[offset]) || 0;
         const nice = parseFloat(parts[offset + 1]) || 0;
         const system = parseFloat(parts[offset + 2]) || 0;
@@ -321,21 +434,90 @@ Singleton {
         const softirq = parseFloat(parts[offset + 6]) || 0;
         const steal = parseFloat(parts[offset + 7]) || 0;
 
-        const total = user + nice + system + idle + iowait + irq + softirq + steal;
-        const idleTime = idle + iowait;
+        return {
+            total: user + nice + system + idle + iowait + irq + softirq + steal,
+            idleTime: idle + iowait
+        };
+    }
+
+    function _applyCpuSnapshot(parts) {
+        const offset = parts[1] === "cpu" ? 2 : 1;
+        if (parts.length < offset + 8)
+            return;
+
+        const sample = _parseCpuTotals(parts, offset);
 
         if (internal.prevTotal > 0) {
-            const totalDiff = total - internal.prevTotal;
-            const idleDiff = idleTime - internal.prevIdle;
+            const totalDiff = sample.total - internal.prevTotal;
+            const idleDiff = sample.idleTime - internal.prevIdle;
 
             if (totalDiff > 0) {
                 const usage = Math.round(((totalDiff - idleDiff) / totalDiff) * 100);
-                internal.cpuUsage = Math.max(0, Math.min(100, usage));
+                const clamped = Math.max(0, Math.min(100, usage));
+                internal.cpuUsage = clamped;
+
+                const nextHistory = internal.cpuHistory.slice(-23);
+                nextHistory.push(clamped);
+                internal.cpuHistory = nextHistory;
             }
         }
 
-        internal.prevTotal = total;
-        internal.prevIdle = idleTime;
+        internal.prevTotal = sample.total;
+        internal.prevIdle = sample.idleTime;
+    }
+
+    function _applyProcStat(data) {
+        const lines = data.split("\n");
+        const nextTotals = [];
+        const nextIdles = [];
+        const nextUsages = [];
+        const prevTotals = internal.prevCoreTotals;
+        const prevIdles = internal.prevCoreIdles;
+        const prevUsages = internal.cpuCoreUsages;
+        let hasPrevCores = false;
+
+        for (let i = 0; i < lines.length; ++i) {
+            const line = lines[i].trim();
+            if (!line.startsWith("cpu")) {
+                if (i > 0)
+                    break;
+                continue;
+            }
+
+            const parts = line.split(/\s+/);
+            if (parts[0] === "cpu") {
+                _applyCpuSnapshot(parts);
+                continue;
+            }
+
+            if (!/^cpu\d+$/.test(parts[0]) || parts.length < 9)
+                continue;
+
+            const coreIdx = nextTotals.length;
+            const sample = _parseCpuTotals(parts, 1);
+            nextTotals.push(sample.total);
+            nextIdles.push(sample.idleTime);
+
+            if (coreIdx < prevTotals.length && prevTotals[coreIdx] > 0) {
+                hasPrevCores = true;
+                const totalDiff = sample.total - prevTotals[coreIdx];
+                const idleDiff = sample.idleTime - prevIdles[coreIdx];
+                if (totalDiff > 0) {
+                    const usage = Math.round(((totalDiff - idleDiff) / totalDiff) * 100);
+                    nextUsages.push(Math.max(0, Math.min(100, usage)));
+                } else {
+                    nextUsages.push(coreIdx < prevUsages.length ? prevUsages[coreIdx] : 0);
+                }
+            } else {
+                nextUsages.push(coreIdx < prevUsages.length ? prevUsages[coreIdx] : 0);
+            }
+        }
+
+        internal.prevCoreTotals = nextTotals;
+        internal.prevCoreIdles = nextIdles;
+
+        if (nextTotals.length > 0 && (hasPrevCores || internal.cpuCoreUsages.length !== nextTotals.length))
+            internal.cpuCoreUsages = nextUsages;
     }
 
     function _applyRamSnapshot(parts) {
@@ -348,6 +530,20 @@ Singleton {
             internal.ramUsage = Math.round((used / total) * 100);
             internal.ramUsed = root._formatGiB(used);
             internal.ramTotal = root._formatGiB(total);
+        }
+    }
+
+    function _applySwapSnapshot(totalBytes, usedBytes) {
+        if (totalBytes > 0) {
+            internal.hasSwap = true;
+            internal.swapUsage = Math.max(0, Math.min(100, Math.round((usedBytes / totalBytes) * 100)));
+            internal.swapUsed = root._formatGiB(usedBytes);
+            internal.swapTotal = root._formatGiB(totalBytes);
+        } else {
+            internal.hasSwap = false;
+            internal.swapUsage = 0;
+            internal.swapUsed = "0.0";
+            internal.swapTotal = "0.0";
         }
     }
 
@@ -400,7 +596,7 @@ Singleton {
 
     function _readCoreStats() {
         memFile.reload();
-        uptimeFile.reload();
+        loadAvgFile.reload();
         networkFile.reload();
     }
 
@@ -412,8 +608,9 @@ Singleton {
         id: cpuFile
         path: "/proc/stat"
         onLoaded: {
-            if (root.active)
-                root._applyCpuSnapshot(text().split("\n")[0].trim().split(/\s+/));
+            if (!root.active)
+                return;
+            root._applyProcStat(text());
         }
     }
 
@@ -423,11 +620,37 @@ Singleton {
         id: memFile
         path: "/proc/meminfo"
         onLoaded: {
+            if (!root.active)
+                return;
             const data = text();
             const total = /^MemTotal:\s+(\d+)/m.exec(data);
             const available = /^MemAvailable:\s+(\d+)/m.exec(data);
             if (total && available)
                 root._applyRamSnapshot(["ram", Number(total[1]) * 1024, (Number(total[1]) - Number(available[1])) * 1024]);
+
+            const swapTotal = /^SwapTotal:\s+(\d+)/m.exec(data);
+            const swapFree = /^SwapFree:\s+(\d+)/m.exec(data);
+            if (swapTotal && swapFree) {
+                const swapTotalKb = Number(swapTotal[1]);
+                const swapFreeKb = Number(swapFree[1]);
+                root._applySwapSnapshot(swapTotalKb * 1024, Math.max(0, swapTotalKb - swapFreeKb) * 1024);
+            } else {
+                root._applySwapSnapshot(0, 0);
+            }
+        }
+    }
+
+    FileView {
+        preload: root.active
+        printErrors: false
+        id: loadAvgFile
+        path: "/proc/loadavg"
+        onLoaded: {
+            if (!root.active)
+                return;
+            const parts = text().trim().split(/\s+/);
+            if (parts.length >= 3)
+                internal.loadAverage = parts[0] + " · " + parts[1] + " · " + parts[2];
         }
     }
 
@@ -436,7 +659,11 @@ Singleton {
         printErrors: false
         id: uptimeFile
         path: "/proc/uptime"
-        onLoaded: root._applyUptimeSnapshot(["uptime", text().trim().split(/\s+/)[0]])
+        onLoaded: {
+            if (!root.active)
+                return;
+            root._applyUptimeSnapshot(["uptime", text().trim().split(/\s+/)[0]]);
+        }
     }
 
     // /proc/net/dev exposes the same counters as sysfs and includes hotplugged
@@ -447,6 +674,8 @@ Singleton {
         id: networkFile
         path: "/proc/net/dev"
         onLoaded: {
+            if (!root.active)
+                return;
             const interfaces = new Map();
             for (const line of text().split("\n")) {
                 const colon = line.indexOf(":");
@@ -462,7 +691,7 @@ Singleton {
     }
 
     FileView {
-        preload: root.active
+        preload: root.active && root.cpuTempPath !== ""
         printErrors: false
         id: cpuTempFile
         path: root.cpuTempPath
@@ -474,7 +703,7 @@ Singleton {
     }
 
     FileView {
-        preload: root.active && root.gpuMonitorEnabled
+        preload: root.active && root.gpuMonitorEnabled && root.gpuUsagePath !== ""
         printErrors: false
         id: gpuUsageFile
         path: root.gpuUsagePath
@@ -489,7 +718,7 @@ Singleton {
     }
 
     FileView {
-        preload: root.active && root.gpuMonitorEnabled
+        preload: root.active && root.gpuMonitorEnabled && root.gpuTempPath !== ""
         printErrors: false
         id: gpuTempFile
         path: root.gpuTempPath
@@ -527,26 +756,61 @@ Singleton {
     }
 
     // ========================================================================
+    // TOP PROCESSES MONITORING (ONLY WHEN PROCS VIEW ACTIVE)
+    // ========================================================================
+
+    Process {
+        id: updateProcs
+        command: ["ps", "-eo", "pid=,comm=,pcpu=,rss=,pmem=", "--sort=" + (root.processSortBy === "mem" ? "-rss" : "-pcpu")]
+        stdout: SplitParser {
+            onRead: line => {
+                if (!root.active || !root.procsActive)
+                    return;
+                if (internal.procBuffer.length >= 6)
+                    return;
+                const match = /^\s*(\d+)\s+(.+?)\s+([\d.]+)\s+(\d+)\s+([\d.]+)\s*$/.exec(line);
+                if (!match)
+                    return;
+                const rssKb = parseInt(match[4], 10) || 0;
+                internal.procBuffer.push({
+                    pid: match[1],
+                    name: match[2].trim(),
+                    cpu: parseFloat(match[3]) || 0,
+                    mem: parseFloat(match[5]) || 0,
+                    memLabel: root._formatRssKb(rssKb),
+                    rssKb: rssKb
+                });
+            }
+        }
+        onExited: {
+            if (root.active && root.procsActive)
+                internal.topProcesses = internal.procBuffer;
+        }
+    }
+
+    // ========================================================================
     // NVIDIA GPU MONITORING
     // ========================================================================
 
     Process {
         id: updateNvidiaGpu
+        running: root.active && root.gpuMonitorEnabled && internal.gpuType === "nvidia" && internal.nvidiaId !== ""
         command: ["nvidia-smi", "--id=" + internal.nvidiaId,
-            "--query-gpu=utilization.gpu,temperature.gpu", "--format=csv,noheader,nounits"]
-        stdout: StdioCollector { id: nvidiaOutput }
-        onExited: code => {
-            if (!root.active || !root.gpuMonitorEnabled)
-                return;
-            const parts = code === 0 ? nvidiaOutput.text.trim().split(",") : [];
-            const usage = parseInt(parts[0]);
-            const temp = parseInt(parts[1]);
-            internal.gpuUsageKnown = !isNaN(usage);
-            internal.gpuTempKnown = !isNaN(temp);
-            if (internal.gpuUsageKnown)
-                internal.gpuUsage = usage;
-            if (internal.gpuTempKnown)
-                internal.gpuTemp = temp;
+            "--query-gpu=utilization.gpu,temperature.gpu", "--format=csv,noheader,nounits", "-l", "4"]
+        stdout: SplitParser {
+            onRead: line => {
+                if (!root.active || !root.gpuMonitorEnabled)
+                    return;
+                const parts = line.trim().split(",");
+                const usage = parseInt(parts[0]);
+                const temp = parseInt(parts[1]);
+                internal.gpuUsageKnown = !isNaN(usage);
+                internal.gpuTempKnown = !isNaN(temp);
+                if (internal.gpuUsageKnown)
+                    internal.gpuUsage = usage;
+                if (internal.gpuTempKnown)
+                    internal.gpuTemp = temp;
+            }
         }
     }
 }

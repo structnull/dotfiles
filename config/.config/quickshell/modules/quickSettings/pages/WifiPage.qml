@@ -37,7 +37,7 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Config.surface1Color
+            color: Qt.alpha(Config.textColor, 0.10)
         }
 
         Text {
@@ -56,9 +56,9 @@ Item {
             id: wifiList
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.margins: 10
+            Layout.margins: 0
             clip: true
-            spacing: 8
+            spacing: 2
 
             model: ScriptModel { comparisonMode: ObjectComparison.Structure; values: NetworkService.wifiEnabled ? NetworkService.accessPoints : [] }
 
@@ -144,31 +144,23 @@ Item {
             // Empty state
             Column {
                 anchors.centerIn: parent
-                spacing: 12
+                spacing: 6
                 visible: !NetworkService.wifiEnabled || (wifiList.count === 0)
 
-                Rectangle {
+                Text {
+                    textFormat: Text.PlainText
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: 64
-                    height: 64
-                    radius: 32
-                    color: Config.surface1Color
-
-                    Text {
-                        textFormat: Text.PlainText
-                        anchors.centerIn: parent
-                        text: {
-                            if (!NetworkService.wifiEnabled)
-                                return "󰤮";
-                            if (NetworkService.scanning)
-                                return "󰤩";
-                            return "󰤫";
-                        }
-                        font.family: Config.font
-                        font.pixelSize: 28
-                        color: Config.subtextColor
-                        opacity: 0.5
+                    text: {
+                        if (!NetworkService.wifiEnabled)
+                            return "󰤮";
+                        if (NetworkService.scanning)
+                            return "󰤩";
+                        return "󰤫";
                     }
+                    font.family: Config.font
+                    font.pixelSize: 22
+                    color: Config.mutedColor
+                    opacity: 0.7
                 }
 
                 Text {
@@ -176,15 +168,16 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: {
                         if (!NetworkService.wifiEnabled)
-                            return "Wi-Fi Off";
+                            return "WI-FI OFF";
                         if (NetworkService.scanning)
-                            return "Scanning...";
-                        return "No networks found";
+                            return "SCANNING...";
+                        return "NO NETWORKS FOUND";
                     }
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeNormal
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.pixelSize: 11
+                    font.bold: true
+                    font.letterSpacing: 1.2
                     color: Config.subtextColor
-                    opacity: 0.7
                 }
 
                 Text {
@@ -197,10 +190,9 @@ Item {
                             return "Looking for networks";
                         return "Try scanning again";
                     }
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeSmall
-                    color: Config.subtextColor
-                    opacity: 0.5
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.pixelSize: 10
+                    color: Config.mutedColor
                 }
             }
         }

@@ -29,32 +29,29 @@ Rectangle {
 
     // --- Layout ---
     width: ListView.view ? ListView.view.width : 300
-    height: 60
-    radius: Config.radiusLarge
+    height: 46
+    implicitHeight: 46
+    radius: 4
+    color: root.active
+        ? Config.activeRowTint
+        : (mouseArea.containsMouse ? Qt.alpha(Config.textColor, 0.06) : "transparent")
 
-    // Colored border based on state
-    border.width: 1
-    border.color: {
-        if (root.active)
-            return Config.accentColor;
-        if (root.connecting)
-            return Config.warningColor;
-        return "transparent";
-    }
-
-    // Background color with hover
-    color: {
-        if (mouseArea.containsMouse)
-            return Config.surface1Color;
-        return Qt.alpha(Config.surface1Color, 0.4);
-    }
     Behavior on color {
         ColorAnimation {
             duration: Config.animDurationShort
         }
     }
 
-    // Main Click
+    // Subtle bottom hairline
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 1
+        color: Qt.alpha(Config.textColor, 0.08)
+    }
+
+    // Main click surface
     MouseArea {
         id: mouseArea
         anchors.fill: parent
@@ -65,130 +62,124 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.margins: 15
-        spacing: 15
+        anchors.leftMargin: 10
+        anchors.rightMargin: 8
+        spacing: 10
 
-        // Circle with Icon
-        Rectangle {
-            implicitWidth: 36
-            implicitHeight: 36
-            radius: parent.width / 2
-            color: {
-                if (root.active)
-                    return Config.accentColor;
-                if (root.connecting)
-                    return Config.warningColor;
-                return Config.surface2Color;
-            }
-
-            Item {
-                anchors.fill: parent
-
-                // Text (Icon)
-                Text {
-                    textFormat: Text.PlainText
-                    anchors.centerIn: parent
-                    visible: !root.connecting
-                    text: root.icon
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeIcon
-                    color: root.active ? Config.textReverseColor : Config.textColor
-                }
-
-                // Spinner
-                Spinner {
-                    anchors.centerIn: parent
-                    running: root.connecting
-                    color: Config.textReverseColor
-                    size: Config.fontSizeIcon
-                }
-            }
-        }
-
-        // Information (Text)
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
+        // Bare icon or connecting spinner
+        Item {
+            Layout.preferredWidth: 22
+            Layout.preferredHeight: 22
+            Layout.alignment: Qt.AlignVCenter
 
             Text {
                 textFormat: Text.PlainText
-                text: root.title
-                color: Config.textColor
+                anchors.centerIn: parent
+                visible: !root.connecting
+                text: root.icon
                 font.family: Config.font
-                font.bold: true
-                font.pixelSize: Config.fontSizeNormal
-                elide: Text.ElideRight
-                Layout.fillWidth: true
+                font.pixelSize: 16
+                color: root.active ? Config.textColor : Config.subtextColor
             }
 
-            RowLayout {
-                spacing: 5
+            Spinner {
+                anchors.centerIn: parent
+                running: root.connecting
+                color: Config.warningColor
+                size: 16
+            }
+        }
 
-                // Subtitle
-                Text {
-                    textFormat: Text.PlainText
-                    visible: root.subtitle !== ""
-                    text: root.subtitle
-                    color: Config.textColor
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeSmall
-                    elide: Text.ElideRight
-                }
+        // Primary device title
+        Text {
+            textFormat: Text.PlainText
+            text: root.title
+            color: root.active ? Config.textColor : Config.subtextColor
+            font.family: Config.font
+            font.weight: root.active ? Font.DemiBold : Font.Medium
+            font.pixelSize: 13
+            elide: Text.ElideRight
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+        }
 
-                // Separator dot (only if there is subtitle AND status)
-                Text {
-                    textFormat: Text.PlainText
-                    visible: root.subtitle !== "" && root.statusText !== ""
-                    text: "•"
-                    color: Config.textColor
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeSmall
-                }
+        // Right-aligned tabular monospace metadata (subtitle / status)
+        RowLayout {
+            visible: root.subtitle !== "" || root.statusText !== ""
+            Layout.alignment: Qt.AlignVCenter
+            spacing: 6
 
-                // Status (Connected, Paired...)
-                Text {
-                    textFormat: Text.PlainText
-                    text: root.statusText
-                    font.family: Config.font
-                    color: {
-                        if (root.active)
-                            return Config.accentColor;
-                        if (root.connecting)
-                            return Config.warningColor;
-                        return Config.subtextColor;
-                    }
-                    font.pixelSize: Config.fontSizeSmall
-                    font.bold: root.active
+            Text {
+                textFormat: Text.PlainText
+                visible: root.subtitle !== ""
+                text: root.subtitle
+                color: Config.mutedColor
+                font.family: "JetBrainsMono Nerd Font"
+                font.pixelSize: 11
+                horizontalAlignment: Text.AlignRight
+            }
+
+            Text {
+                textFormat: Text.PlainText
+                visible: root.subtitle !== "" && root.statusText !== ""
+                text: "·"
+                color: Config.mutedColor
+                font.family: "JetBrainsMono Nerd Font"
+                font.pixelSize: 11
+            }
+
+            Text {
+                textFormat: Text.PlainText
+                visible: root.statusText !== ""
+                text: root.statusText
+                font.family: "JetBrainsMono Nerd Font"
+                font.pixelSize: 11
+                font.weight: root.active ? Font.DemiBold : Font.Medium
+                horizontalAlignment: Text.AlignRight
+                color: {
+                    if (root.connecting)
+                        return Config.warningColor;
+                    if (root.active)
+                        return Config.textColor;
+                    return Config.mutedColor;
                 }
             }
         }
 
-        // Lock Icon (Wi-Fi only)
+        // Lock icon (secured Wi-Fi)
         Text {
             textFormat: Text.PlainText
             visible: root.secured && !root.active && !root.connecting
             text: ""
             font.family: Config.font
-            color: Config.subtextColor
-            font.pixelSize: Config.fontSizeSmall
+            color: Config.mutedColor
+            font.pixelSize: 11
+            Layout.alignment: Qt.AlignVCenter
         }
 
-        // Menu button ---
+        // Overflow menu button
         Rectangle {
             id: menuButton
             visible: root.showMenu && !root.connecting
-            Layout.preferredWidth: 30
-            Layout.preferredHeight: 30
-            radius: 15
-            color: menuMouse.containsMouse || menuPopup.opened ? Config.surface2Color : "transparent"
+            Layout.preferredWidth: 26
+            Layout.preferredHeight: 26
+            Layout.alignment: Qt.AlignVCenter
+            radius: 4
+            color: menuMouse.containsMouse || (menuPopupLoader.item?.opened ?? false) ? Qt.alpha(Config.textColor, 0.08) : "transparent"
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: Config.animDurationShort
+                }
+            }
 
             Text {
                 textFormat: Text.PlainText
                 anchors.centerIn: parent
-                text: "" // 3 vertical dots icon (mdi-dots-vertical)
+                text: ""
                 font.family: Config.font
-                color: Config.textColor
-                font.pixelSize: Config.fontSizeNormal
+                color: menuMouse.containsMouse ? Config.textColor : Config.mutedColor
+                font.pixelSize: 13
             }
 
             MouseArea {
@@ -196,76 +187,100 @@ Rectangle {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: menuPopup.open()
+                onClicked: {
+                    if (menuPopupLoader.active && menuPopupLoader.item)
+                        menuPopupLoader.item.open();
+                    else
+                        menuPopupLoader.active = true;
+                }
             }
 
-            // --- Menu popup ---
-            Popup {
-                id: menuPopup
-                x: -width + 30 // Align to the right of the button
-                y: 35 // Opens downward
-                width: 140
-                height: menuColumn.implicitHeight + 10
+            // --- Menu popup (lazily instantiated on click) ---
+            Loader {
+                id: menuPopupLoader
+                active: false
 
-                padding: 0
-
-                background: Rectangle {
-                    color: Config.surface0Color
-                    border.color: Config.surface2Color
-                    border.width: 1
-                    radius: Config.radius
+                onLoaded: {
+                    if (item)
+                        item.open();
                 }
 
-                ColumnLayout {
-                    id: menuColumn
-                    anchors.fill: parent
-                    anchors.margins: 5
-                    spacing: 2
+                sourceComponent: Popup {
+                    id: menuPopup
+                    parent: menuButton
+                    x: -width + menuButton.width
+                    y: menuButton.height + 4
+                    width: 140
+                    height: menuColumn.implicitHeight + 8
 
-                    Repeater {
-                        model: ScriptModel { comparisonMode: ObjectComparison.Structure; values: root.menuModel }
-                        delegate: Rectangle {
-                            id: menuItem
+                    padding: 0
+                    onClosed: Qt.callLater(() => {
+                        if (!menuPopupLoader.item || !menuPopupLoader.item.opened)
+                            menuPopupLoader.active = false;
+                    })
 
-                            required property var modelData
+                    background: Rectangle {
+                        color: Config.surface0Color
+                        border.color: Qt.alpha(Config.textColor, 0.14)
+                        border.width: 1
+                        radius: 4
+                    }
 
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 30
-                            radius: Config.radiusSmall
-                            color: itemMouse.containsMouse ? Config.surface1Color : "transparent"
+                    ColumnLayout {
+                        id: menuColumn
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        spacing: 2
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
-                                spacing: 10
-
-                                Text {
-                                    textFormat: Text.PlainText
-                                    visible: modelData.icon !== undefined
-                                    text: modelData.icon || ""
-                                    font.family: Config.font
-                                    color: modelData.iconColor ?? Config.textColor
-                                }
-
-                                Text {
-                                    textFormat: Text.PlainText
-                                    text: modelData.text
-                                    color: modelData.textColor ?? Config.textColor
-                                    font.family: Config.font
-                                    font.pixelSize: Config.fontSizeSmall
-                                    Layout.fillWidth: true
-                                }
+                        Repeater {
+                            model: ScriptModel {
+                                comparisonMode: ObjectComparison.Structure
+                                values: root.menuModel
                             }
+                            delegate: Rectangle {
+                                id: menuItem
 
-                            MouseArea {
-                                id: itemMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    menuPopup.close();
-                                    root.menuAction(modelData.action);
+                                required property var modelData
+
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 28
+                                radius: 3
+                                color: itemMouse.containsMouse ? Qt.alpha(Config.textColor, 0.08) : "transparent"
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    spacing: 8
+
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        visible: menuItem.modelData.icon !== undefined
+                                        text: menuItem.modelData.icon || ""
+                                        font.family: Config.font
+                                        font.pixelSize: 12
+                                        color: menuItem.modelData.iconColor ?? Config.textColor
+                                    }
+
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        text: menuItem.modelData.text
+                                        color: menuItem.modelData.textColor ?? Config.textColor
+                                        font.family: Config.font
+                                        font.pixelSize: Config.fontSizeSmall
+                                        Layout.fillWidth: true
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: itemMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        menuPopup.close();
+                                        root.menuAction(menuItem.modelData.action);
+                                    }
                                 }
                             }
                         }

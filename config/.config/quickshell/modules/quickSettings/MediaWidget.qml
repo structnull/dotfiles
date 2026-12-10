@@ -4,20 +4,19 @@ import Quickshell
 import QtQuick.Layouts
 import qs.config
 import qs.services
-import "../../components/"
 
-Rectangle {
+Item {
     id: root
 
     visible: MprisService.hasPlayer
-
     Layout.fillWidth: true
-    readonly property int sourceRowHeight: MprisService.orderedPlayersCount > 1 ? 28 : 0
-    readonly property int sourceExpandedExtra: (sourceDropdownOpen && MprisService.orderedPlayersCount > 1) ? (sourceListColumn.implicitHeight + 12) : 0
-    implicitHeight: 148 + sourceRowHeight + sourceExpandedExtra
-    radius: 4
-    clip: true
-    color: "transparent"
+    implicitHeight: mainCol.implicitHeight
+
+    readonly property string monoFont: "JetBrainsMono Nerd Font"
+    readonly property color hairline: Qt.alpha(Config.textColor, 0.14)
+    readonly property color hairlineStrong: Qt.alpha(Config.textColor, 0.28)
+    readonly property bool canRaisePlayer: Boolean(MprisService.activePlayer?.canRaise)
+    readonly property bool canQuickSkip: MprisService.canSeek && MprisService.length > 0
 
     readonly property bool progressVisible: visible && (QsWindow.window?.visible ?? false)
     property bool _progressRegistered: false
@@ -29,8 +28,8 @@ Rectangle {
             // Publish the hidden interval before enabling progress transitions,
             // so opening the popup starts at the current position immediately.
             MprisService.progressConsumers++;
-            if (progressWave)
-                progressWave.syncProgress();
+            if (scrubber)
+                scrubber.syncProgress();
             _progressRegistered = true;
         } else {
             _progressRegistered = false;
@@ -47,8 +46,10 @@ Rectangle {
     }
     Component.onCompleted: syncProgressConsumer()
     Component.onDestruction: {
-        if (_progressRegistered)
+        if (_progressRegistered) {
+            _progressRegistered = false;
             MprisService.progressConsumers--;
+        }
     }
 
     property string transitionKey: MprisService.trackKey
@@ -63,13 +64,15 @@ Rectangle {
         target: MprisService
         function onOrderedPlayersCountChanged() {
             if (MprisService.orderedPlayersCount <= 1)
-                sourceDropdownOpen = false;
+                root.sourceDropdownOpen = false;
         }
     }
 
     onTransitionKeyChanged: {
-        if (progressWave)
-            progressWave.visualProgress = MprisService.progress;
+        if (scrubber) {
+            scrubber.isScrubbing = false;
+            scrubber.visualProgress = MprisService.progress;
+        }
         if (swapAnim.running)
             swapAnim.stop();
         if (progressVisible)
@@ -96,155 +99,42 @@ Rectangle {
         }
     }
 
-    // ====== DOTTED WIREFRAME BORDER ======
-    WireframeBorder {
-        anchors.fill: parent
-        strokeColor: Qt.alpha(Config.textColor, 0.2)
-    }
+    ColumnLayout {
+        id: mainCol
+        anchors.left: parent.left
+        anchors.right: parent.right
+        spacing: 0
 
-    Item {
-        id: contentWrap
-        anchors.fill: parent
-        opacity: 1
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.margins: 10
-            spacing: 10
-
-            // Cover art with wireframe frame
-            Rectangle {
-                id: coverShell
-                Layout.preferredWidth: 90
-                Layout.preferredHeight: 90
-                Layout.alignment: Qt.AlignVCenter
-                radius: 4
-                color: Qt.alpha(Config.surface1Color, 0.5)
-                border.width: 0
-                clip: true
-
-                Image {
-                    id: coverImage
-                    anchors.fill: parent
-                    source: MprisService.artUrl
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: true
-                    smooth: true
-                    sourceSize: Qt.size(320, 320)
-                    mipmap: false
-                    visible: status === Image.Ready
-                }
-
-                // Subtle vignette
-                Rectangle {
-                    anchors.fill: parent
-                    visible: coverImage.visible
-                    gradient: Gradient {
-                        GradientStop {
-                            position: 0.0
-                            color: "transparent"
-                        }
-                        GradientStop {
-                            position: 1.0
-                            color: Qt.alpha(Config.backgroundColor, 0.2)
-                        }
-                    }
-                }
-
-                // Fallback icon
-                Text {
-                    textFormat: Text.PlainText
-                    anchors.centerIn: parent
-                    visible: !coverImage.visible
-                    text: ""
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeIconLarge
-                    color: Qt.alpha(Config.subtextColor, 0.5)
-                }
-
-                // Dotted frame around cover
-                WireframeBorder {
-                    anchors.fill: parent
-                    strokeColor: Qt.alpha(Config.textColor, 0.2)
-                    solidCorners: false
-                    dashPattern: [4, 3]
-                }
-            }
+        Item {
+            id: contentWrap
+            Layout.fillWidth: true
+            implicitHeight: deckCol.implicitHeight
+            opacity: 1
 
             ColumnLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                spacing: 3
+                id: deckCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 8
 
-                // Status pill
+                // 1. Top Track Row: 64x64 Cover Art + State/Source, Title, Artist · Album
                 RowLayout {
+                    id: topTrackRow
                     Layout.fillWidth: true
-                    spacing: 6
-
-                    Item {
-                        Layout.fillWidth: true
-                    }
-
-                    Text {
-                        textFormat: Text.PlainText
-                        text: MprisService.isPlaying ? "▸ PLAYING" : "‖ PAUSED"
-                        font.family: Config.font
-                        font.pixelSize: 9
-                        font.bold: true
-                        font.letterSpacing: 1.5
-                        color: MprisService.isPlaying ? Config.accentColor : Config.mutedColor
-                        opacity: 0.7
-
-                        Behavior on color {
-                            ColorAnimation {
-                                duration: Config.animDuration
-                            }
-                        }
-                    }
-                }
-
-                // Title
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    text: MprisService.title
-                    color: Config.textColor
-                    font.family: Config.font
-                    font.bold: true
-                    font.pixelSize: Config.fontSizeNormal + 1
-                    elide: Text.ElideRight
-                }
-
-                // Artist
-                Text {
-                    textFormat: Text.PlainText
-                    Layout.fillWidth: true
-                    text: MprisService.album !== "" ? (MprisService.artist + " · " + MprisService.album) : MprisService.artist
-                    color: Config.subtextColor
-                    opacity: 0.7
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeSmall
-                    elide: Text.ElideRight
-                }
-
-                // Source picker
-                Item {
-                    id: sourcePickerBlock
-                    visible: MprisService.orderedPlayersCount > 1
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: visible ? (sourceDropdownOpen ? (sourceListColumn.implicitHeight + 34) : 28) : 0
+                    spacing: 12
 
                     Rectangle {
-                        id: sourceButton
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        height: 26
+                        id: coverShell
+                        Layout.preferredWidth: 64
+                        Layout.preferredHeight: 64
+                        Layout.alignment: Qt.AlignVCenter
                         radius: 4
-                        color: "transparent"
+                        color: Qt.alpha(Config.surface1Color, 0.45)
                         border.width: 1
-                        border.color: sourceButtonMouse.containsMouse ? Qt.alpha(Config.textColor, 0.4) : Qt.alpha(Config.textColor, 0.2)
+                        border.color: (root.canRaisePlayer && coverMouse.containsMouse)
+                            ? root.hairlineStrong
+                            : root.hairline
+                        clip: true
 
                         Behavior on border.color {
                             ColorAnimation {
@@ -252,176 +142,190 @@ Rectangle {
                             }
                         }
 
-                        RowLayout {
+                        Image {
+                            id: coverImage
                             anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 8
-                            spacing: 6
+                            anchors.margins: 1
+                            source: MprisService.artUrl
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            cache: false
+                            smooth: true
+                            sourceSize: Qt.size(160, 160)
+                            mipmap: false
+                            visible: status === Image.Ready
+                        }
 
-                            Rectangle {
-                                implicitWidth: 5
-                                implicitHeight: 5
-                                radius: 2.5
-                                color: MprisService.isPlaying ? Config.accentColor : Config.mutedColor
-                            }
-
-                            Text {
-                                textFormat: Text.PlainText
-                                text: "Source: " + (MprisService.playerIdentity !== "" ? MprisService.playerIdentity : "Media")
-                                color: Config.subtextColor
-                                font.family: Config.font
-                                font.pixelSize: Config.fontSizeSmall
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-                            }
-
-                            Text {
-                                textFormat: Text.PlainText
-                                text: sourceDropdownOpen ? "▴" : "▾"
-                                color: Config.subtextColor
-                                font.family: Config.font
-                                font.pixelSize: Config.fontSizeSmall
-                            }
+                        Text {
+                            textFormat: Text.PlainText
+                            anchors.centerIn: parent
+                            visible: !coverImage.visible
+                            text: ""
+                            font.family: Config.font
+                            font.pixelSize: Config.fontSizeIcon
+                            color: Qt.alpha(Config.mutedColor, 0.55)
                         }
 
                         MouseArea {
-                            id: sourceButtonMouse
+                            id: coverMouse
                             anchors.fill: parent
+                            enabled: root.canRaisePlayer
                             hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: sourceDropdownOpen = !sourceDropdownOpen
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: {
+                                if (MprisService.activePlayer?.canRaise && typeof MprisService.activePlayer.raise === "function")
+                                    MprisService.activePlayer.raise();
+                            }
                         }
                     }
 
-                    Rectangle {
-                        id: sourceDropdownPanel
-                        anchors.top: sourceButton.bottom
-                        anchors.topMargin: 4
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        height: sourceListColumn.implicitHeight + 8
-                        radius: 4
-                        color: Qt.alpha(Config.surface0Color, 0.96)
-                        border.width: 1
-                        border.color: Qt.alpha(Config.textColor, 0.2)
-                        visible: sourceDropdownOpen
-                        opacity: visible ? 1 : 0
-                        transformOrigin: Item.Top
-                        scale: visible ? 1 : 0.97
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 2
 
-                        Behavior on opacity {
-                            NumberAnimation {
-                                duration: Config.animDurationShort
-                                easing.type: Easing.OutQuad
-                            }
-                        }
+                        // Line 1: State label (left) + Player/Source pill (right)
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
 
-                        Behavior on scale {
-                            NumberAnimation {
-                                duration: Config.animDurationShort
-                                easing.type: Easing.OutQuad
-                            }
-                        }
+                            Text {
+                                textFormat: Text.PlainText
+                                text: MprisService.isPlaying ? "PLAYING" : "PAUSED"
+                                font.family: root.monoFont
+                                font.pixelSize: 11
+                                font.weight: Font.Bold
+                                font.letterSpacing: 1.2
+                                color: MprisService.isPlaying ? Config.accentColor : Config.mutedColor
+                                Layout.alignment: Qt.AlignVCenter
 
-                        Column {
-                            id: sourceListColumn
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 4
-                            spacing: 4
-
-                            Repeater {
-                                model: ScriptModel { values: MprisService.orderedPlayers }
-
-                                Rectangle {
-                                    required property var modelData
-
-                                    readonly property string key: MprisService.playerKey(modelData)
-                                    readonly property string displayName: MprisService.playerDisplayName(modelData)
-                                    readonly property bool active: MprisService.activePlayerKey === key
-                                    readonly property bool playing: modelData?.isPlaying ?? false
-
-                                    width: sourceListColumn.width
-                                    height: 28
-                                    radius: 4
-                                    color: active ? Qt.alpha(Config.accentColor, 0.12) : "transparent"
-                                    border.width: active ? 1 : 0.5
-                                    border.color: active ? Qt.alpha(Config.accentColor, 0.3) : Qt.alpha(Config.textColor, 0.15)
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 8
-                                        anchors.rightMargin: 8
-                                        spacing: 6
-
-                                        Rectangle {
-                                            implicitWidth: 5
-                                            implicitHeight: 5
-                                            radius: 2.5
-                                            color: playing ? Config.accentColor : Qt.alpha(Config.mutedColor, 0.6)
-                                        }
-
-                                        Text {
-                                            textFormat: Text.PlainText
-                                            text: displayName
-                                            font.family: Config.font
-                                            font.pixelSize: Config.fontSizeSmall
-                                            font.bold: active
-                                            color: active ? Config.accentColor : Config.textColor
-                                            elide: Text.ElideRight
-                                            Layout.fillWidth: true
-                                        }
-
-                                        Text {
-                                            textFormat: Text.PlainText
-                                            text: active ? "" : (playing ? "" : "")
-                                            font.family: Config.font
-                                            font.pixelSize: Config.fontSizeSmall
-                                            color: active ? Config.accentColor : Config.subtextColor
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            MprisService.setActivePlayer(modelData);
-                                            sourceDropdownOpen = false;
-                                        }
-                                    }
-
-                                    Behavior on color {
-                                        ColorAnimation {
-                                            duration: Config.animDurationShort
-                                        }
+                                Behavior on color {
+                                    ColorAnimation {
+                                        duration: Config.animDurationShort
                                     }
                                 }
                             }
+
+                            Item {
+                                Layout.fillWidth: true
+                            }
+
+                            Rectangle {
+                                id: sourcePill
+                                readonly property bool canSwitch: MprisService.orderedPlayersCount > 1
+
+                                Layout.preferredHeight: 20
+                                Layout.preferredWidth: Math.min(136, sourcePillRow.implicitWidth + 12)
+                                Layout.alignment: Qt.AlignVCenter
+                                radius: 3
+                                color: (canSwitch && (sourcePillMouse.containsMouse || root.sourceDropdownOpen))
+                                    ? Qt.alpha(Config.textColor, 0.08)
+                                    : "transparent"
+                                border.width: 1
+                                border.color: (canSwitch && root.sourceDropdownOpen)
+                                    ? Qt.alpha(Config.accentColor, 0.55)
+                                    : ((canSwitch && sourcePillMouse.containsMouse) ? root.hairlineStrong : root.hairline)
+
+                                Behavior on border.color {
+                                    ColorAnimation {
+                                        duration: Config.animDurationShort
+                                    }
+                                }
+
+                                Behavior on color {
+                                    ColorAnimation {
+                                        duration: Config.animDurationShort
+                                    }
+                                }
+
+                                RowLayout {
+                                    id: sourcePillRow
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 6
+                                    anchors.rightMargin: 6
+                                    spacing: 4
+
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        Layout.fillWidth: true
+                                        text: MprisService.playerIdentity || "Media"
+                                        font.family: root.monoFont
+                                        font.pixelSize: 11
+                                        color: (sourcePill.canSwitch && root.sourceDropdownOpen)
+                                            ? Config.accentColor
+                                            : Config.mutedColor
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        visible: sourcePill.canSwitch
+                                        text: root.sourceDropdownOpen ? "▴" : "▾"
+                                        font.family: root.monoFont
+                                        font.pixelSize: 11
+                                        color: root.sourceDropdownOpen ? Config.accentColor : Config.mutedColor
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: sourcePillMouse
+                                    anchors.fill: parent
+                                    enabled: sourcePill.canSwitch
+                                    hoverEnabled: sourcePill.canSwitch
+                                    cursorShape: sourcePill.canSwitch ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: root.sourceDropdownOpen = !root.sourceDropdownOpen
+                                }
+                            }
+                        }
+
+                        // Line 2: Track title
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            text: MprisService.title
+                            color: Config.textColor
+                            font.family: Config.font
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+
+                        // Line 3: Artist · Album
+                        Text {
+                            textFormat: Text.PlainText
+                            Layout.fillWidth: true
+                            text: MprisService.album !== ""
+                                ? (MprisService.artist + " · " + MprisService.album)
+                                : MprisService.artist
+                            color: Config.mutedColor
+                            font.family: Config.font
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
                         }
                     }
                 }
 
-                // ====== PLAYBACK PROGRESS ======
+                // 2. Full-Width Precision Scrubber Rail
                 Item {
-                    id: progressWave
+                    id: scrubber
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 18
+                    Layout.preferredHeight: 16
 
                     property real visualProgress: MprisService.progress
+                    property bool isScrubbing: false
+                    property real scrubProgress: 0
 
                     function clamped(value) {
                         return Math.max(0, Math.min(1, value));
                     }
 
                     function syncProgress() {
-                        if (!seekArea.pressed)
+                        if (!isScrubbing)
                             visualProgress = clamped(MprisService.progress);
                     }
 
                     Behavior on visualProgress {
-                        enabled: !seekArea.pressed && root._progressRegistered
+                        enabled: !scrubber.isScrubbing && root._progressRegistered
                         NumberAnimation {
                             duration: 180
                             easing.type: Easing.OutCubic
@@ -431,42 +335,75 @@ Rectangle {
                     Connections {
                         target: MprisService
                         function onProgressChanged() {
-                            progressWave.syncProgress();
+                            scrubber.syncProgress();
                         }
                     }
 
+                    // 3px precision rail
                     Rectangle {
                         id: progressTrack
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width
-                        height: 4
-                        radius: height / 2
-                        color: Qt.alpha(Config.textColor, 0.16)
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        y: 5
+                        height: 3
+                        radius: 1.5
+                        color: root.hairline
 
                         Rectangle {
-                            width: parent.width * progressWave.clamped(progressWave.visualProgress)
+                            width: parent.width * scrubber.clamped(scrubber.visualProgress)
                             height: parent.height
-                            radius: height / 2
-                            color: Config.accentColor
+                            radius: 1.5
+                            color: MprisService.isPlaying
+                                ? Config.accentColor
+                                : Qt.alpha(Config.textColor, 0.45)
+
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: Config.animDuration
+                                }
+                            }
                         }
                     }
 
+                    // 25 / 50 / 75% 2px hairline ruler ticks underneath
+                    Repeater {
+                        model: [0.25, 0.5, 0.75]
+
+                        Rectangle {
+                            required property real modelData
+                            x: Math.round(scrubber.width * modelData)
+                            y: progressTrack.y + progressTrack.height + 3
+                            width: 1
+                            height: 2
+                            color: Qt.alpha(Config.textColor, 0.2)
+                        }
+                    }
+
+                    // Crisp 9x2px vertical playhead needle (expands to 11px on hover/drag)
                     Rectangle {
-                        id: progressThumb
-                        readonly property real progressX: progressWave.width * progressWave.clamped(progressWave.visualProgress)
+                        id: playheadNeedle
+                        readonly property real progressX: scrubber.width * scrubber.clamped(scrubber.visualProgress)
 
+                        visible: MprisService.hasProgress
                         anchors.verticalCenter: progressTrack.verticalCenter
-                        x: Math.max(0, Math.min(progressWave.width - width, progressX - (width / 2)))
-                        width: 8
-                        height: width
-                        radius: width / 2
-                        color: Config.accentColor
-                        scale: seekArea.containsMouse || seekArea.pressed ? 1 : 0.7
+                        x: Math.max(0, Math.min(scrubber.width - width, progressX - (width / 2)))
+                        width: 2
+                        height: (seekArea.containsMouse || scrubber.isScrubbing) ? 11 : 9
+                        radius: 1
+                        color: (MprisService.isPlaying || scrubber.isScrubbing)
+                            ? Config.accentColor
+                            : Config.textColor
 
-                        Behavior on scale {
+                        Behavior on height {
                             NumberAnimation {
                                 duration: Config.animDurationShort
                                 easing.type: Easing.OutCubic
+                            }
+                        }
+
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: Config.animDurationShort
                             }
                         }
                     }
@@ -478,144 +415,343 @@ Rectangle {
                         hoverEnabled: true
                         cursorShape: MprisService.canSeek ? Qt.PointingHandCursor : Qt.ArrowCursor
 
-                        function updateFromMouse(mouseX) {
-                            const percent = progressWave.clamped(mouseX / width);
-                            progressWave.visualProgress = percent;
-                            MprisService.seekToProgress(percent);
+                        function progressFromX(mouseX) {
+                            return scrubber.clamped(mouseX / Math.max(1, width));
                         }
 
                         onPressed: function(mouse) {
-                            updateFromMouse(mouse.x);
+                            const p = progressFromX(mouse.x);
+                            scrubber.isScrubbing = true;
+                            scrubber.scrubProgress = p;
+                            scrubber.visualProgress = p;
                         }
+
                         onPositionChanged: function(mouse) {
-                            if (pressed)
-                                updateFromMouse(mouse.x);
+                            if (pressed && scrubber.isScrubbing) {
+                                const p = progressFromX(mouse.x);
+                                scrubber.scrubProgress = p;
+                                scrubber.visualProgress = p;
+                            }
+                        }
+
+                        onReleased: function(mouse) {
+                            if (scrubber.isScrubbing) {
+                                const p = progressFromX(mouse.x);
+                                scrubber.visualProgress = p;
+                                scrubber.isScrubbing = false;
+                                MprisService.seekToProgress(p);
+                            }
+                        }
+
+                        onCanceled: {
+                            scrubber.isScrubbing = false;
+                            scrubber.syncProgress();
                         }
                     }
                 }
 
-                // Controls row
+                // 3. Full-Width Transport & Dual Timestamps Row
                 RowLayout {
+                    id: transportRow
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: 6
 
+                    // Left: Elapsed time (or live scrub preview)
                     Text {
                         textFormat: Text.PlainText
-                        text: MprisService.elapsedText
-                        color: Config.mutedColor
-                        font.family: Config.font
-                        font.pixelSize: 10
-                    }
-
-                    Item {
-                        Layout.fillWidth: true
-                    }
-
-                    // Previous
-                    WireframeButton {
-                        icon: ""
-                        enabledState: MprisService.canGoPrevious
-                        onClicked: MprisService.previous()
-                    }
-
-                    // Play/Pause
-                    Rectangle {
-                        id: playButton
-                        implicitWidth: 44
-                        implicitHeight: 32
-                        radius: 16
-                        color: playMouse.containsMouse ? Qt.alpha(Config.accentColor, 0.15) : Qt.alpha(Config.accentColor, 0.08)
-                        border.width: 1.5
-                        border.color: playMouse.containsMouse ? Config.accentColor : Qt.alpha(Config.accentColor, 0.7)
-                        enabled: MprisService.canControl
-                        opacity: enabled ? 1 : 0.4
-
-                        Behavior on border.color {
-                            ColorAnimation {
-                                duration: Config.animDurationShort
-                            }
-                        }
+                        Layout.minimumWidth: 44
+                        Layout.alignment: Qt.AlignVCenter
+                        horizontalAlignment: Text.AlignLeft
+                        text: scrubber.isScrubbing
+                            ? MprisService.formatDuration(MprisService.length * scrubber.scrubProgress)
+                            : MprisService.elapsedText
+                        color: scrubber.isScrubbing ? Config.accentColor : Config.mutedColor
+                        font.family: root.monoFont
+                        font.pixelSize: 11
 
                         Behavior on color {
                             ColorAnimation {
                                 duration: Config.animDurationShort
                             }
                         }
-
-                        Text {
-                            textFormat: Text.PlainText
-                            anchors.centerIn: parent
-                            text: MprisService.isPlaying ? "" : ""
-                            font.family: Config.font
-                            font.pixelSize: Config.fontSizeLarge
-                            font.bold: true
-                            color: Config.accentColor
-                            anchors.horizontalCenterOffset: MprisService.isPlaying ? 0 : 1
-                        }
-
-                        scale: playMouse.pressed ? 0.9 : 1.0
-                        Behavior on scale {
-                            NumberAnimation {
-                                duration: 100
-                            }
-                        }
-
-                        MouseArea {
-                            id: playMouse
-                            anchors.fill: parent
-                            enabled: playButton.enabled
-                            hoverEnabled: true
-                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: MprisService.playPause()
-                        }
-                    }
-
-                    // Next
-                    WireframeButton {
-                        icon: ""
-                        enabledState: MprisService.canGoNext
-                        onClicked: MprisService.next()
                     }
 
                     Item {
                         Layout.fillWidth: true
                     }
 
+                    // Center: Transport Cluster (-10s, Prev, Play/Pause, Next, +10s)
+                    RowLayout {
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 6
+
+                        TransportKey {
+                            visible: root.canQuickSkip
+                            Layout.preferredWidth: 36
+                            Layout.preferredHeight: 24
+                            label: "-10s"
+                            fontFamily: root.monoFont
+                            fontSize: 11
+                            textColor: Config.subtextColor
+                            enabledState: root.canQuickSkip
+                            onClicked: {
+                                if (root.canQuickSkip)
+                                    MprisService.seekToProgress(Math.max(0, (MprisService.position - 10) / MprisService.length));
+                            }
+                        }
+
+                        TransportKey {
+                            Layout.preferredWidth: 30
+                            Layout.preferredHeight: 24
+                            label: "󰒮"
+                            fontFamily: Config.font
+                            fontSize: 13
+                            enabledState: MprisService.canGoPrevious
+                            onClicked: MprisService.previous()
+                        }
+
+                        // OP-XY inverted polarity Play / Pause key
+                        Rectangle {
+                            id: playKey
+                            Layout.preferredWidth: 44
+                            Layout.preferredHeight: 24
+                            radius: 3
+                            clip: true
+                            color: MprisService.isPlaying
+                                ? Config.activeIndicatorBg
+                                : (playMouse.pressed
+                                    ? Qt.alpha(Config.textColor, 0.12)
+                                    : (playMouse.containsMouse ? Qt.alpha(Config.textColor, 0.08) : "transparent"))
+                            border.width: 1
+                            border.color: MprisService.isPlaying
+                                ? Config.activeIndicatorBg
+                                : (playMouse.containsMouse ? root.hairlineStrong : root.hairline)
+                            enabled: MprisService.canControl
+                            opacity: enabled ? 1 : 0.35
+
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: Config.animDurationShort
+                                }
+                            }
+
+                            Behavior on border.color {
+                                ColorAnimation {
+                                    duration: Config.animDurationShort
+                                }
+                            }
+
+                            Text {
+                                textFormat: Text.PlainText
+                                anchors.centerIn: parent
+                                text: MprisService.isPlaying ? "" : ""
+                                font.family: Config.font
+                                font.pixelSize: 12
+                                color: MprisService.isPlaying ? Config.activeIndicatorFg : Config.textColor
+
+                                Behavior on color {
+                                    ColorAnimation {
+                                        duration: Config.animDurationShort
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                id: playMouse
+                                anchors.fill: parent
+                                enabled: playKey.enabled
+                                hoverEnabled: true
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: MprisService.playPause()
+                            }
+                        }
+
+                        TransportKey {
+                            Layout.preferredWidth: 30
+                            Layout.preferredHeight: 24
+                            label: "󰒭"
+                            fontFamily: Config.font
+                            fontSize: 13
+                            enabledState: MprisService.canGoNext
+                            onClicked: MprisService.next()
+                        }
+
+                        TransportKey {
+                            visible: root.canQuickSkip
+                            Layout.preferredWidth: 36
+                            Layout.preferredHeight: 24
+                            label: "+10s"
+                            fontFamily: root.monoFont
+                            fontSize: 11
+                            textColor: Config.subtextColor
+                            enabledState: root.canQuickSkip
+                            onClicked: {
+                                if (root.canQuickSkip)
+                                    MprisService.seekToProgress(Math.min(1, (MprisService.position + 10) / MprisService.length));
+                            }
+                        }
+                    }
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
+
+                    // Right: Remaining time (or live scrub remaining)
                     Text {
                         textFormat: Text.PlainText
-                        text: MprisService.remainingText
-                        color: Config.mutedColor
-                        font.family: Config.font
-                        font.pixelSize: 10
+                        Layout.minimumWidth: 44
+                        Layout.alignment: Qt.AlignVCenter
+                        horizontalAlignment: Text.AlignRight
+                        text: scrubber.isScrubbing
+                            ? ("-" + MprisService.formatDuration(Math.max(0, MprisService.length * (1 - scrubber.scrubProgress))))
+                            : MprisService.remainingText
+                        color: scrubber.isScrubbing ? Config.accentColor : Config.mutedColor
+                        font.family: root.monoFont
+                        font.pixelSize: 11
+
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: Config.animDurationShort
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Lazy-loaded Player Switcher Drawer
+        Loader {
+            id: sourceDropdownLoader
+            active: root.sourceDropdownOpen && MprisService.orderedPlayersCount > 1
+            Layout.fillWidth: true
+            Layout.topMargin: active ? 8 : 0
+            Layout.preferredHeight: (item as Item)?.implicitHeight ?? 0
+
+            sourceComponent: Rectangle {
+                id: sourceDropdownPanel
+                readonly property real listImplicitHeight: sourceListColumn.implicitHeight
+
+                implicitHeight: sourceListColumn.implicitHeight + 8
+                radius: 4
+                color: Qt.alpha(Config.surface0Color, 0.72)
+                border.width: 1
+                border.color: root.hairline
+
+                Column {
+                    id: sourceListColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 4
+                    spacing: 2
+
+                    Repeater {
+                        model: ScriptModel {
+                            values: MprisService.orderedPlayers
+                        }
+
+                        Rectangle {
+                            id: sourceItem
+                            required property var modelData
+
+                            readonly property string key: MprisService.playerKey(modelData)
+                            readonly property string displayName: MprisService.playerDisplayName(modelData)
+                            readonly property bool active: MprisService.activePlayerKey === key
+                            readonly property bool playing: modelData?.isPlaying ?? false
+
+                            width: sourceListColumn.width
+                            height: 26
+                            radius: 4
+                            color: active
+                                ? Config.activeRowTint
+                                : (itemMouse.containsMouse ? Qt.alpha(Config.textColor, 0.06) : "transparent")
+
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: Config.animDurationShort
+                                }
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                spacing: 7
+
+                                Rectangle {
+                                    implicitWidth: 4
+                                    implicitHeight: 4
+                                    radius: 2
+                                    color: sourceItem.playing
+                                        ? Config.textColor
+                                        : Qt.alpha(Config.mutedColor, 0.45)
+                                }
+
+                                Text {
+                                    textFormat: Text.PlainText
+                                    Layout.fillWidth: true
+                                    text: sourceItem.displayName
+                                    font.family: Config.font
+                                    font.pixelSize: 12
+                                    font.weight: sourceItem.active ? Font.DemiBold : Font.Normal
+                                    color: sourceItem.active ? Config.textColor : Config.subtextColor
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    textFormat: Text.PlainText
+                                    visible: sourceItem.playing || sourceItem.active
+                                    text: sourceItem.playing ? "PLAYING" : "✓"
+                                    font.family: root.monoFont
+                                    font.pixelSize: 11
+                                    font.weight: sourceItem.active ? Font.DemiBold : Font.Medium
+                                    font.letterSpacing: 0.8
+                                    color: sourceItem.active ? Config.textColor : Config.mutedColor
+                                }
+                            }
+
+                            MouseArea {
+                                id: itemMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    MprisService.setActivePlayer(sourceItem.modelData);
+                                    root.sourceDropdownOpen = false;
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    // Wireframe icon button component
-    component WireframeButton: Rectangle {
-        id: btn
+    component TransportKey: Rectangle {
+        id: keyBtn
 
-        property string icon: ""
+        property string label: ""
+        property string fontFamily: Config.font
+        property int fontSize: 12
+        property color textColor: Config.textColor
         property bool enabledState: true
         signal clicked
 
-        width: 32
-        height: 32
-        radius: 16
-        color: buttonMouse.containsMouse ? Qt.alpha(Config.textColor, 0.1) : "transparent"
+        radius: 3
+        color: keyMouse.pressed
+            ? Qt.alpha(Config.textColor, 0.12)
+            : (keyMouse.containsMouse ? Qt.alpha(Config.textColor, 0.07) : "transparent")
         border.width: 1
-        border.color: buttonMouse.containsMouse ? Qt.alpha(Config.textColor, 0.5) : Qt.alpha(Config.textColor, 0.25)
+        border.color: keyMouse.containsMouse ? root.hairlineStrong : root.hairline
         opacity: enabledState ? 1 : 0.3
 
-        Behavior on border.color {
+        Behavior on color {
             ColorAnimation {
                 duration: Config.animDurationShort
             }
         }
 
-        Behavior on color {
+        Behavior on border.color {
             ColorAnimation {
                 duration: Config.animDurationShort
             }
@@ -624,33 +760,19 @@ Rectangle {
         Text {
             textFormat: Text.PlainText
             anchors.centerIn: parent
-            text: btn.icon
-            font.family: Config.font
-            font.pixelSize: Config.fontSizeNormal
-            font.bold: true
-            color: Config.textColor
-
-            Behavior on color {
-                ColorAnimation {
-                    duration: Config.animDurationShort
-                }
-            }
-        }
-
-        scale: buttonMouse.pressed ? 0.85 : 1.0
-        Behavior on scale {
-            NumberAnimation {
-                duration: 100
-            }
+            text: keyBtn.label
+            font.family: keyBtn.fontFamily
+            font.pixelSize: keyBtn.fontSize
+            color: keyBtn.textColor
         }
 
         MouseArea {
-            id: buttonMouse
+            id: keyMouse
             anchors.fill: parent
-            enabled: btn.enabledState
+            enabled: keyBtn.enabledState
             hoverEnabled: true
             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: btn.clicked()
+            onClicked: keyBtn.clicked()
         }
     }
 }

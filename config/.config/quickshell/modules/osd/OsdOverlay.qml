@@ -24,39 +24,6 @@ Scope {
             "brightness_high": "󰃠"
         })
 
-    readonly property real normalizedValue: Math.max(0, Math.min(1, OsdService.value))
-
-    readonly property real sliderValue: {
-        if (OsdService.type === "brightness")
-            return Math.max(0.05, Math.min(1.0, BrightnessService.brightness));
-        if (AudioService.muted)
-            return 0;
-        return Math.max(0, Math.min(1.5, AudioService.volume));
-    }
-
-    readonly property real sliderTo: OsdService.type === "brightness" ? 1.0 : 1.5
-
-    function getIcon() {
-        if (OsdService.muted)
-            return icons.mute;
-
-        if (OsdService.type === "brightness") {
-            if (normalizedValue < 0.3)
-                return icons.brightness_low;
-            if (normalizedValue < 0.6)
-                return icons.brightness_medium;
-            return icons.brightness_high;
-        }
-
-        if (normalizedValue < 0.01)
-            return icons.volume_off;
-        if (normalizedValue < 0.33)
-            return icons.volume_low;
-        if (normalizedValue < 0.66)
-            return icons.volume_medium;
-        return icons.volume_high;
-    }
-
     function updateValue(newValue) {
         if (OsdService.type === "brightness") {
             const brightnessValue = Math.max(0.05, Math.min(1.0, newValue));
@@ -110,6 +77,40 @@ Scope {
 
         PanelWindow {
             id: osdWindow
+
+            readonly property real normalizedValue: Math.max(0, Math.min(1, OsdService.value))
+
+            readonly property real sliderValue: {
+                if (OsdService.type === "brightness")
+                    return Math.max(0.05, Math.min(1.0, BrightnessService.brightness));
+                if (AudioService.muted)
+                    return 0;
+                return Math.max(0, Math.min(1.5, AudioService.volume));
+            }
+
+            readonly property real sliderTo: OsdService.type === "brightness" ? 1.0 : 1.5
+
+            function getIcon() {
+                if (OsdService.muted)
+                    return root.icons.mute;
+
+                if (OsdService.type === "brightness") {
+                    if (normalizedValue < 0.3)
+                        return root.icons.brightness_low;
+                    if (normalizedValue < 0.6)
+                        return root.icons.brightness_medium;
+                    return root.icons.brightness_high;
+                }
+
+                if (normalizedValue < 0.01)
+                    return root.icons.volume_off;
+                if (normalizedValue < 0.33)
+                    return root.icons.volume_low;
+                if (normalizedValue < 0.66)
+                    return root.icons.volume_medium;
+                return root.icons.volume_high;
+            }
+
             visible: OsdService.visible || content.opacity > 0.01
             screen: OsdService.anchorScreen ?? Quickshell.screens[0] ?? null
 
@@ -189,10 +190,10 @@ Scope {
                         accessibleName: OsdService.type === "brightness" ? "Brightness" : "Volume"
                         id: osdSlider
                         Layout.fillWidth: true
-                        value: root.sliderValue
+                        value: osdWindow.sliderValue
                         from: 0
-                        to: root.sliderTo
-                        icon: root.getIcon()
+                        to: osdWindow.sliderTo
+                        icon: osdWindow.getIcon()
                         showPercentage: false
                         percentageFromRawValue: OsdService.type === "volume"
                         fillColor: (OsdService.type === "volume" && OsdService.muted) ? Config.surface2Color : Config.accentColor
@@ -209,7 +210,7 @@ Scope {
                             if (OsdService.type === "volume")
                                 pct = Math.round(osdSlider.visualValue * 100);
                             else
-                                pct = Math.round(((osdSlider.visualValue - 0) / (root.sliderTo - 0)) * 100);
+                                pct = Math.round(((osdSlider.visualValue - 0) / (osdWindow.sliderTo - 0)) * 100);
                             return "[" + pct + "%]";
                         }
                         font.family: Config.font

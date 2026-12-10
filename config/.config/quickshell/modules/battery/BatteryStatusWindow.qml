@@ -2,351 +2,831 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Services.UPower
 import qs.config
 import qs.services
 import "../../components/"
 
-// Hallmark · component: battery popup · quiet native · existing Config tokens
-// Pre-emit critique: philosophy 5, hierarchy 5, execution 4, specificity 5, restraint 5, variety 4.
 QsPopupWindow {
     id: root
 
-    popupWidth: 360
-    popupMaxHeight: 400
+    popupWidth: 416
+    popupMaxHeight: 520
     anchorSide: "right"
     contentImplicitHeight: batteryContent.implicitHeight
 
-    readonly property color stateColor: BatteryService.isLow ? Config.errorColor : Config.accentColor
-    readonly property bool hasPowerReading: BatteryService.powerRateKnown
-    readonly property string powerLabel: BatteryService.powerRateLabel
-    readonly property string estimateText: {
+    property bool _detailsRegistered: false
+
+    function syncDetailsConsumer() {
+        if (_detailsRegistered === visible)
+            return;
+        _detailsRegistered = visible;
+        if (visible)
+            BatteryService.acquireDetails();
+        else
+            BatteryService.releaseDetails();
+    }
+
+    onVisibleChanged: {
+        if (visible)
+            hoveredBarIndex = -1;
+        syncDetailsConsumer();
+    }
+    Component.onCompleted: syncDetailsConsumer()
+    Component.onDestruction: {
+        if (_detailsRegistered)
+            BatteryService.releaseDetails();
+    }
+
+    property int hoveredBarIndex: -1
+
+    readonly property string monoFont: "JetBrainsMono Nerd Font"
+
+    // Minimalist instrument tokens driven 100% by Matugen / Config
+    readonly property color signalColor: Config.accentColor
+    readonly property color hairline: Qt.alpha(Config.textColor, 0.10)
+    readonly property color subtleLine: Qt.alpha(Config.textColor, 0.06)
+    readonly property color trackColor: Qt.alpha(Config.textColor, 0.12)
+    readonly property color rulerTickColor: Qt.alpha(Config.textColor, 0.20)
+
+    readonly property color stateColor: {
         if (!BatteryService.hasBattery)
-            return BatteryService.isPlugged ? "Running on external power" : "No battery detected";
+            return Config.accentColor;
+        if (BatteryService.isLow)
+            return Config.errorColor;
+        if (BatteryService.isCharging || BatteryService.isFull || BatteryService.isChargeLimited)
+            return Config.successColor;
+        if (BatteryService.percentage <= 30)
+            return Config.warningColor;
+        return Config.textColor;
+    }
+
+    readonly property color stateLedColor: {
+        if (!BatteryService.hasBattery)
+            return Config.accentColor;
+        if (BatteryService.isLow)
+            return Config.errorColor;
+        if (BatteryService.isCharging || BatteryService.isFull || BatteryService.isChargeLimited)
+            return Config.successColor;
+        return root.signalColor;
+    }
+
+    readonly property string statusSubtitle: {
+        if (!BatteryService.hasBattery)
+            return BatteryService.isPlugged ? "EXTERNAL POWER" : "NO BATTERY";
+        if (BatteryService.isChargeLimited)
+            return "CHARGE LIMIT · " + BatteryService.chargeEndThreshold + "%";
         if (BatteryService.isFull)
-            return "Ready to unplug";
-        if (BatteryService.isCharging) {
-            const seconds = BatteryService.timeToFullSeconds;
-            return Number.isFinite(seconds) && seconds > 0
-                ? BatteryService.formatDuration(seconds) + " until full" : "Estimating…";
-        }
-        if (BatteryService.isDischarging) {
-            const seconds = BatteryService.timeToEmptySeconds;
-            return Number.isFinite(seconds) && seconds > 0
-                ? BatteryService.formatDuration(seconds) + " remaining" : "Estimating…";
-        }
-        return BatteryService.isPlugged ? "Connected, not charging" : "Time estimate unavailable";
+            return "FULLY CHARGED";
+        if (BatteryService.isCharging)
+            return "CHARGING";
+        if (BatteryService.isLow)
+            return "LOW BATTERY";
+        if (BatteryService.isDischarging)
+            return "DISCHARGING";
+        return BatteryService.statusText.toUpperCase();
     }
 
-    readonly property var history: BatteryService.powerHistory
-    readonly property int readingCount: history.filter(value => Number.isFinite(value) && value > 0.05).length
-    readonly property bool hasHistory: readingCount >= 2
-    readonly property real chartCeiling: {
-        let peak = 0;
-        for (const value of history) {
-            if (Number.isFinite(value) && value > peak)
-                peak = value;
-        }
-        return Math.max(5, Math.ceil(peak * 1.15 / 5) * 5);
-    }
-    // BatteryService records every five seconds, retaining at most 48 samples.
-    readonly property int historySeconds: Math.max(0, history.length - 1) * 5
-    readonly property string historyDuration: {
-        const minutes = Math.floor(historySeconds / 60);
-        const seconds = historySeconds % 60;
-        return (minutes > 0 ? minutes + "m " : "") + seconds + "s";
+    readonly property string batterySizeValue: {
+        const full = BatteryService.energyFullWh;
+        const design = BatteryService.energyFullDesignWh;
+        if (full > 0 && design > 0)
+            return Math.round(full) + "/" + Math.round(design) + "Wh";
+        if (design > 0)
+            return Math.round(design) + "Wh";
+        if (full > 0)
+            return Math.round(full) + "Wh";
+        return "—";
     }
 
-    // The shared popup supplies the border, positioning and opening animation.
-    // This opaque inset surface belongs only to the battery popup.
-    Rectangle {
-        anchors.fill: parent
-        anchors.margins: -15
-        radius: Math.max(0, Config.radiusLarge - 1)
-        color: Config.surface0Color
+    readonly property color healthColor: {
+        const h = BatteryService.healthPercent;
+        if (h <= 0)
+            return Config.mutedColor;
+        if (h >= 80)
+            return Config.successColor;
+        if (h >= 60)
+            return Config.warningColor;
+        return Config.errorColor;
+    }
+
+    readonly property string timeMetricLabel: BatteryService.isDischarging ? "TIME LEFT" : "TIME TO FULL"
+
+    readonly property string timeMetricValue: {
+        if (!BatteryService.hasBattery)
+            return "—";
+        if (BatteryService.isCharging && BatteryService.timeToFullSeconds > 0)
+            return BatteryService.formatDuration(BatteryService.timeToFullSeconds);
+        if (BatteryService.isDischarging && BatteryService.timeToEmptySeconds > 0)
+            return BatteryService.formatDuration(BatteryService.timeToEmptySeconds);
+        return "—";
+    }
+
+    readonly property string powerMetricLabel: {
+        if (BatteryService.isCharging)
+            return "CHARGING";
+        if (BatteryService.isDischarging)
+            return "DRAW";
+        return "POWER";
+    }
+
+    readonly property string powerMetricValue: {
+        if (!BatteryService.hasBattery)
+            return "—";
+        if (BatteryService.powerRateKnown) {
+            const prefix = BatteryService.isCharging ? "+" : "-";
+            return prefix + BatteryService.powerRateW.toFixed(1) + "W";
+        }
+        if (BatteryService.isChargeLimited)
+            return "HOLD";
+        return "—";
+    }
+
+    // 24-hour buckets
+    readonly property var hourlyBuckets: {
+        const list = BatteryService.hourlyHistory;
+        if (list && list.length === 24)
+            return list;
+        const placeholder = [];
+        for (let i = 0; i < 24; ++i) {
+            placeholder.push({
+                hour: i,
+                label: (i < 10 ? "0" : "") + i + ":00",
+                percentage: i === 23 ? BatteryService.percentage : 0,
+                active: i === 23,
+                charging: i === 23 && (BatteryService.isCharging || BatteryService.isPlugged),
+                state: i === 23 ? (BatteryService.isCharging ? "charging" : "plugged") : "empty",
+                hasData: i === 23
+            });
+        }
+        return placeholder;
+    }
+
+    readonly property var hoveredBucket: (hoveredBarIndex >= 0 && hoveredBarIndex < hourlyBuckets.length)
+        ? hourlyBuckets[hoveredBarIndex] : null
+
+    function bucketStateLabel(bucket) {
+        if (!bucket || !bucket.hasData)
+            return "NO DATA";
+        if (!bucket.active)
+            return "IDLE";
+        if (bucket.state === "charging")
+            return "CHARGING";
+        if (bucket.state === "discharging")
+            return "DISCHARGING";
+        return "PLUGGED IN";
+    }
+
+    function profileForIndex(index: int): int {
+        if (index === 0)
+            return PowerProfile.PowerSaver;
+        if (index === 2)
+            return PowerProfile.Performance;
+        return PowerProfile.Balanced;
+    }
+
+    function profileLabel(profile: int): string {
+        if (profile === PowerProfile.PowerSaver)
+            return "Power-saver";
+        if (profile === PowerProfile.Performance)
+            return "Performance";
+        return "Balanced";
+    }
+
+    function profileIcon(profile: int): string {
+        if (profile === PowerProfile.PowerSaver)
+            return "󰌪";
+        if (profile === PowerProfile.Performance)
+            return "󰓅";
+        return "󰾅";
     }
 
     ColumnLayout {
         id: batteryContent
         width: parent.width
-        spacing: 16
+        spacing: 14
 
+        // ==================== HEADER ====================
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: 10
 
             Text {
+                Layout.alignment: Qt.AlignVCenter
                 textFormat: Text.PlainText
-                text: BatteryService.hasBattery ? "Battery" : "Power"
+                text: BatteryService.getBatteryIcon()
                 font.family: Config.font
-                font.pixelSize: Config.fontSizeNormal
-                font.weight: Font.Medium
-                color: Config.textColor
+                font.pixelSize: 22
+                color: root.stateColor
+                Accessible.ignored: true
+
+                Behavior on color {
+                    ColorAnimation { duration: Config.animDuration }
+                }
             }
 
-            Item { Layout.fillWidth: true }
-
-            Text {
-                Layout.maximumWidth: batteryContent.width * 0.65
-                textFormat: Text.PlainText
-                text: BatteryService.hasBattery
-                    ? (BatteryService.isLow ? "Low battery" : BatteryService.statusText)
-                    : (BatteryService.isPlugged ? "Connected" : "Disconnected")
-                font.family: Config.font
-                font.pixelSize: Config.fontSizeSmall
-                color: BatteryService.isLow || BatteryService.isCharging ? root.stateColor : Config.subtextColor
-                elide: Text.ElideRight
-            }
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 6
-
-            RowLayout {
+            ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 12
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 2
+
+                Text {
+                    textFormat: Text.PlainText
+                    text: BatteryService.hasBattery ? "Battery" : "Power"
+                    font.family: Config.font
+                    font.pixelSize: 17
+                    font.weight: Font.DemiBold
+                    color: Config.textColor
+                }
 
                 Text {
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
-                    text: BatteryService.hasBattery ? BatteryService.percentage + "%"
-                        : (BatteryService.isPlugged ? "AC power" : "No battery")
-                    font.family: Config.font
-                    font.pixelSize: BatteryService.hasBattery ? 40 : 28
-                    font.weight: Font.DemiBold
-                    color: Config.textColor
+                    text: root.statusSubtitle
+                    font.family: root.monoFont
+                    font.pixelSize: 11
+                    font.weight: Font.Medium
+                    font.letterSpacing: 1.2
+                    color: (BatteryService.isLow || BatteryService.isCharging || BatteryService.isChargeLimited)
+                        ? root.stateLedColor : Config.mutedColor
                     elide: Text.ElideRight
+
+                    Behavior on color {
+                        ColorAnimation { duration: Config.animDuration }
+                    }
+                }
+            }
+
+            Row {
+                spacing: 1
+                Layout.alignment: Qt.AlignVCenter
+
+                Text {
+                    id: pctValueText
+                    textFormat: Text.PlainText
+                    text: BatteryService.hasBattery ? String(BatteryService.percentage) : (BatteryService.isPlugged ? "AC" : "—")
+                    font.family: root.monoFont
+                    font.pixelSize: 32
+                    font.weight: Font.Bold
+                    color: Config.textColor
                     Accessible.role: Accessible.StaticText
                     Accessible.name: BatteryService.hasBattery
                         ? BatteryService.percentage + " percent battery" : text
                 }
 
                 Text {
+                    visible: BatteryService.hasBattery
+                    anchors.baseline: pctValueText.baseline
                     textFormat: Text.PlainText
-                    text: BatteryService.getBatteryIcon()
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeIconLarge
-                    color: root.stateColor
-                    Accessible.ignored: true
+                    text: "%"
+                    font.family: root.monoFont
+                    font.pixelSize: 16
+                    font.weight: Font.Medium
+                    color: Config.mutedColor
                 }
-            }
-
-            Text {
-                Layout.fillWidth: true
-                textFormat: Text.PlainText
-                text: root.estimateText
-                font.family: Config.font
-                font.pixelSize: Config.fontSizeNormal
-                color: Config.subtextColor
-                wrapMode: Text.WordWrap
             }
         }
 
-        Rectangle {
+        // ==================== PRECISION CHARGE RAIL ====================
+        Item {
+            id: chargeRail
             Layout.fillWidth: true
-            Layout.preferredHeight: 6
+            Layout.preferredHeight: 16
             visible: BatteryService.hasBattery
-            radius: 3
-            color: Config.surface2Color
-            clip: true
-            readonly property real value: BatteryService.percentage
-            readonly property real minimumValue: 0
-            readonly property real maximumValue: 100
+
+            readonly property real ratio: Math.max(0, Math.min(1, BatteryService.percentage / 100))
+            readonly property bool hasThreshold: BatteryService.chargeThresholdSupported
+                && BatteryService.chargeEndThreshold > 0
+                && BatteryService.chargeEndThreshold < 100
+            readonly property real thresholdRatio: hasThreshold
+                ? Math.max(0, Math.min(1, BatteryService.chargeEndThreshold / 100))
+                : 0
+
             Accessible.role: Accessible.ProgressBar
             Accessible.name: "Battery charge, " + BatteryService.percentage + " percent"
 
+            // Razor-thin 3px track
             Rectangle {
-                width: parent.width * Math.max(0, Math.min(1, BatteryService.percentage / 100))
-                height: parent.height
-                radius: parent.radius
+                id: railTrack
+                anchors.left: parent.left
+                anchors.right: parent.right
+                y: 4
+                height: 3
+                radius: 1.5
+                color: root.trackColor
+            }
+
+            // Animated fill
+            Rectangle {
+                id: railFill
+                anchors.left: railTrack.left
+                anchors.verticalCenter: railTrack.verticalCenter
+                height: 3
+                radius: 1.5
+                width: railTrack.width * chargeRail.ratio
                 color: root.stateColor
 
                 Behavior on width {
                     NumberAnimation { duration: Config.animDuration; easing.type: Easing.OutCubic }
                 }
+                Behavior on color {
+                    ColorAnimation { duration: Config.animDurationShort }
+                }
+            }
+
+            // Charge limit threshold marker tick
+            Rectangle {
+                visible: chargeRail.hasThreshold
+                anchors.verticalCenter: railTrack.verticalCenter
+                x: Math.max(0, Math.min(railTrack.width - width, railTrack.width * chargeRail.thresholdRatio - width * 0.5))
+                width: 1.5
+                height: 9
+                color: Config.accentColor
+            }
+
+            // Crisp vertical needle cap at current charge %
+            Rectangle {
+                anchors.verticalCenter: railTrack.verticalCenter
+                x: Math.max(0, Math.min(railTrack.width - width, railFill.width - width * 0.5))
+                width: 1.5
+                height: 9
+                color: root.stateColor
+
+                Behavior on color {
+                    ColorAnimation { duration: Config.animDurationShort }
+                }
+            }
+
+            // Subtle 25% / 50% / 75% hairline ruler ticks underneath
+            Repeater {
+                model: [0.25, 0.5, 0.75]
+
+                delegate: Rectangle {
+                    required property real modelData
+                    x: Math.round(railTrack.width * modelData)
+                    y: railTrack.y + railTrack.height + 5
+                    width: 1
+                    height: 2
+                    color: root.rulerTickColor
+                }
             }
         }
 
+        // ==================== DIVIDER ====================
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
             visible: BatteryService.hasBattery
-            color: Qt.alpha(Config.textColor, 0.10)
+            color: root.hairline
         }
 
-        ColumnLayout {
+        // ==================== 2x2 TELEMETRY GRID ====================
+        RowLayout {
+            id: telemetryGrid
             Layout.fillWidth: true
             visible: BatteryService.hasBattery
-            spacing: 12
+            spacing: 16
 
-            RowLayout {
+            ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 12
+                Layout.preferredWidth: 1
+                spacing: 7
 
-                Text {
+                RowLayout {
                     Layout.fillWidth: true
-                    textFormat: Text.PlainText
-                    text: root.powerLabel
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeSmall
-                    color: Config.subtextColor
-                    elide: Text.ElideRight
+                    spacing: 6
+
+                    Text {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: "CAPACITY"
+                        font.family: root.monoFont
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        font.letterSpacing: 0.8
+                        color: Config.mutedColor
+                    }
+
+                    Text {
+                        textFormat: Text.PlainText
+                        text: root.batterySizeValue
+                        font.family: root.monoFont
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        color: Config.textColor
+                    }
                 }
 
-                Text {
-                    textFormat: Text.PlainText
-                    text: root.hasPowerReading ? BatteryService.powerRateW.toFixed(1) + " W" : "Unavailable"
-                    font.family: Config.font
-                    font.pixelSize: root.hasPowerReading ? Config.fontSizeLarge : Config.fontSizeSmall
-                    font.weight: Font.Medium
-                    color: root.hasPowerReading ? Config.textColor : Config.subtextColor
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Text {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: "HEALTH"
+                        font.family: root.monoFont
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        font.letterSpacing: 0.8
+                        color: Config.mutedColor
+                    }
+
+                    Text {
+                        textFormat: Text.PlainText
+                        text: BatteryService.healthPercent > 0 ? BatteryService.healthPercent + "%" : "—"
+                        font.family: root.monoFont
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        color: root.healthColor
+                    }
                 }
+            }
+
+            Rectangle {
+                Layout.preferredWidth: 1
+                Layout.fillHeight: true
+                color: root.hairline
             }
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 6
+                Layout.preferredWidth: 1
+                spacing: 7
 
                 RowLayout {
                     Layout.fillWidth: true
+                    spacing: 6
 
                     Text {
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
-                        text: "Recent power"
-                        font.family: Config.font
-                        font.pixelSize: Config.fontSizeSmall
-                        color: Config.subtextColor
+                        text: root.timeMetricLabel
+                        font.family: root.monoFont
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        font.letterSpacing: 0.8
+                        color: Config.mutedColor
                     }
 
                     Text {
-                        visible: root.hasHistory
                         textFormat: Text.PlainText
-                        text: root.chartCeiling + " W"
-                        font.family: Config.font
-                        font.pixelSize: Config.fontSizeSmall
-                        color: Config.subtextColor
+                        text: root.timeMetricValue
+                        font.family: root.monoFont
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        color: root.timeMetricValue === "—" ? Config.mutedColor : Config.textColor
                     }
                 }
 
-                Item {
+                RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 64
-                    Accessible.role: Accessible.StaticText
-                    Accessible.name: root.hasHistory
-                        ? "Reported power over the last " + root.historyDuration + ", scale zero to " + root.chartCeiling + " watts"
-                        : "Waiting for power history"
+                    spacing: 6
 
-                    Canvas {
-                        id: historyChart
-                        anchors.fill: parent
-                        antialiasing: true
-                        visible: root.hasHistory
+                    Text {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: root.powerMetricLabel
+                        font.family: root.monoFont
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        font.letterSpacing: 0.8
+                        color: Config.mutedColor
+                    }
 
-                        readonly property var samples: root.history
-                        readonly property real ceiling: root.chartCeiling
-                        readonly property color lineColor: Config.accentColor
-                        readonly property color gridColor: Qt.alpha(Config.textColor, 0.08)
-                        onSamplesChanged: requestPaint()
-                        onCeilingChanged: requestPaint()
-                        onLineColorChanged: requestPaint()
-                        onGridColorChanged: requestPaint()
-                        onWidthChanged: requestPaint()
-                        onHeightChanged: requestPaint()
-                        onVisibleChanged: requestPaint()
+                    Text {
+                        textFormat: Text.PlainText
+                        text: root.powerMetricValue
+                        font.family: root.monoFont
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        color: {
+                            if (root.powerMetricValue === "—")
+                                return Config.mutedColor;
+                            if (BatteryService.isCharging)
+                                return Config.successColor;
+                            if (BatteryService.isDischarging && BatteryService.powerRateKnown)
+                                return Config.warningColor;
+                            return Config.textColor;
+                        }
+                    }
+                }
+            }
+        }
 
-                        onPaint: {
-                            const ctx = getContext("2d");
-                            ctx.reset();
-                            const inset = 3;
-                            const plotWidth = Math.max(0, width - inset * 2);
-                            const plotHeight = Math.max(0, height - inset * 2);
-                            if (!root.hasHistory || plotWidth <= 0 || plotHeight <= 0)
-                                return;
+        // ==================== DIVIDER ====================
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            visible: BatteryService.hasBattery
+            color: root.hairline
+        }
 
-                            ctx.strokeStyle = gridColor.toString();
-                            ctx.lineWidth = 1;
-                            ctx.beginPath();
-                            for (let row = 0; row < 3; ++row) {
-                                const y = inset + plotHeight * row / 2;
-                                ctx.moveTo(inset, y);
-                                ctx.lineTo(width - inset, y);
+        // ==================== 24H BATTERY HISTORY ====================
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: BatteryService.hasBattery
+            spacing: 10
+
+            Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: {
+                    if (root.hoveredBucket) {
+                        const b = root.hoveredBucket;
+                        const pctStr = b.hasData ? (b.percentage + "%") : "—";
+                        return b.label + " · " + pctStr + " · " + root.bucketStateLabel(b);
+                    }
+                    return "BATTERY HISTORY";
+                }
+                font.family: root.monoFont
+                font.pixelSize: 11
+                font.weight: Font.Bold
+                font.letterSpacing: root.hoveredBucket ? 0.6 : 1.5
+                color: root.hoveredBucket ? root.signalColor : Config.mutedColor
+                elide: Text.ElideRight
+            }
+
+            // Box-free high data-ink 24-hour bar chart
+            Item {
+                id: historyChart
+                Layout.fillWidth: true
+                Layout.preferredHeight: 57
+
+                readonly property int plotHeight: 56
+
+                // Subtle 50% reference hairline
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    y: Math.round(historyChart.plotHeight * 0.5)
+                    height: 1
+                    color: root.subtleLine
+                }
+
+                // Single 1px hairline baseline
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    y: historyChart.plotHeight
+                    height: 1
+                    color: root.hairline
+                }
+
+                RowLayout {
+                    anchors.fill: parent
+                    spacing: 4
+
+                    Repeater {
+                        model: root.hourlyBuckets
+
+                        delegate: Item {
+                            id: barColumn
+                            required property var modelData
+                            required property int index
+
+                            readonly property bool isHovered: root.hoveredBarIndex === index
+                            readonly property bool anyHovered: root.hoveredBarIndex >= 0
+                            readonly property real fillRatio: modelData.hasData
+                                ? Math.max(0.06, Math.min(1.0, modelData.percentage / 100))
+                                : 0
+
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            opacity: anyHovered && !isHovered ? 0.42 : 1.0
+
+                            Behavior on opacity {
+                                NumberAnimation { duration: Config.animDurationShort }
                             }
-                            ctx.stroke();
 
-                            ctx.strokeStyle = lineColor.toString();
-                            ctx.fillStyle = lineColor.toString();
-                            ctx.lineWidth = 2;
-                            ctx.lineJoin = "round";
-                            ctx.lineCap = "round";
-                            ctx.beginPath();
-                            let connected = false;
-                            for (let i = 0; i < samples.length; ++i) {
-                                const value = samples[i];
-                                if (!Number.isFinite(value) || value <= 0.05) {
-                                    connected = false;
-                                    continue;
+                            // Slim bar rising from baseline (zero background slot box)
+                            Rectangle {
+                                visible: barColumn.modelData.hasData
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                y: historyChart.plotHeight - height
+                                height: Math.max(3, Math.round(historyChart.plotHeight * barColumn.fillRatio))
+                                radius: 1
+                                color: {
+                                    if (barColumn.isHovered)
+                                        return Config.accentColor;
+                                    if (barColumn.modelData.charging)
+                                        return Qt.alpha(Config.accentColor, 0.78);
+                                    if (!barColumn.modelData.active)
+                                        return Qt.alpha(Config.textColor, 0.22);
+                                    return Qt.alpha(Config.textColor, 0.78);
                                 }
-                                const x = inset + plotWidth * i / (samples.length - 1);
-                                const y = inset + plotHeight * (1 - value / ceiling);
-                                if (connected)
-                                    ctx.lineTo(x, y);
-                                else
-                                    ctx.moveTo(x, y);
-                                connected = true;
-                            }
-                            ctx.stroke();
 
-                            // Mark isolated readings and the newest valid sample without bridging gaps.
-                            for (let i = 0; i < samples.length; ++i) {
-                                const value = samples[i];
-                                if (!Number.isFinite(value) || value <= 0.05)
-                                    continue;
-                                const previousValid = i > 0 && Number.isFinite(samples[i - 1]) && samples[i - 1] > 0.05;
-                                const nextValid = i + 1 < samples.length && Number.isFinite(samples[i + 1]) && samples[i + 1] > 0.05;
-                                if ((previousValid || nextValid) && i !== samples.length - 1)
-                                    continue;
-                                ctx.beginPath();
-                                ctx.arc(inset + plotWidth * i / (samples.length - 1),
-                                    inset + plotHeight * (1 - value / ceiling), 2.5, 0, Math.PI * 2);
-                                ctx.fill();
+                                Behavior on color {
+                                    ColorAnimation { duration: Config.animDurationShort }
+                                }
+                                Behavior on height {
+                                    NumberAnimation { duration: Config.animDuration; easing.type: Easing.OutCubic }
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onEntered: root.hoveredBarIndex = barColumn.index
+                                onExited: {
+                                    if (root.hoveredBarIndex === barColumn.index)
+                                        root.hoveredBarIndex = -1;
+                                }
                             }
                         }
                     }
+                }
+            }
+
+            // 24h summary footer
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 20
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    spacing: 6
 
                     Text {
-                        anchors.centerIn: parent
-                        width: parent.width
-                        visible: !root.hasHistory
+                        Layout.fillWidth: true
                         textFormat: Text.PlainText
-                        text: root.readingCount > 0 ? "Collecting power readings…" : "No power readings yet"
-                        font.family: Config.font
-                        font.pixelSize: Config.fontSizeSmall
-                        color: Config.subtextColor
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
+                        text: "SCREEN ON (24H)"
+                        font.family: root.monoFont
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        font.letterSpacing: 0.7
+                        color: Config.mutedColor
+                    }
+
+                    Text {
+                        textFormat: Text.PlainText
+                        text: BatteryService.formatDuration(BatteryService.screenOn24hSeconds)
+                        font.family: root.monoFont
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        color: Config.textColor
                     }
                 }
 
                 RowLayout {
                     Layout.fillWidth: true
-                    visible: root.hasHistory
+                    Layout.preferredWidth: 1
+                    spacing: 6
 
                     Text {
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
-                        text: root.historyDuration + " ago"
-                        font.family: Config.font
-                        font.pixelSize: Config.fontSizeSmall
-                        color: Config.subtextColor
+                        text: "USED (24H)"
+                        font.family: root.monoFont
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        font.letterSpacing: 0.7
+                        color: Config.mutedColor
                     }
 
                     Text {
                         textFormat: Text.PlainText
-                        text: "Now"
-                        font.family: Config.font
-                        font.pixelSize: Config.fontSizeSmall
-                        color: Config.subtextColor
+                        text: BatteryService.hasHourlyHistory ? BatteryService.used24hPercent + "%" : "—"
+                        font.family: root.monoFont
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        color: Config.textColor
+                    }
+                }
+            }
+        }
+
+        // ==================== DIVIDER ====================
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            color: root.hairline
+        }
+
+        // ==================== POWER PROFILE STRIP ====================
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 9
+
+            Text {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: "POWER PROFILE"
+                font.family: root.monoFont
+                font.pixelSize: 11
+                font.weight: Font.Bold
+                font.letterSpacing: 1.5
+                color: Config.mutedColor
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 38
+                spacing: 6
+
+                Repeater {
+                    model: 3
+
+                    delegate: Rectangle {
+                        id: keycap
+                        required property int index
+
+                        readonly property int profile: root.profileForIndex(index)
+                        readonly property bool selected: PowerProfiles.profile === profile
+                        readonly property bool disabled: index === 2 && !PowerProfiles.hasPerformanceProfile
+                        readonly property bool hovered: keyMouse.containsMouse
+
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        radius: 4
+                        clip: true
+
+                        color: {
+                            if (disabled)
+                                return "transparent";
+                            if (selected)
+                                return Config.activeIndicatorBg;
+                            if (hovered)
+                                return Qt.alpha(Config.textColor, 0.08);
+                            return "transparent";
+                        }
+
+                        border.width: 1
+                        border.color: {
+                            if (disabled)
+                                return Qt.alpha(Config.textColor, 0.05);
+                            if (selected)
+                                return Config.activeIndicatorBg;
+                            return Qt.alpha(Config.textColor, 0.12);
+                        }
+
+                        scale: keyMouse.pressed && !disabled ? 0.98 : 1.0
+
+                        Behavior on color {
+                            ColorAnimation { duration: Config.animDurationShort }
+                        }
+                        Behavior on border.color {
+                            ColorAnimation { duration: Config.animDurationShort }
+                        }
+                        Behavior on scale {
+                            NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
+                        }
+
+                        Accessible.role: Accessible.Button
+                        Accessible.name: root.profileLabel(keycap.profile) + " power profile"
+
+                        RowLayout {
+                            anchors.centerIn: parent
+                            spacing: 5
+
+                            Text {
+                                textFormat: Text.PlainText
+                                text: root.profileIcon(keycap.profile)
+                                font.family: Config.font
+                                font.pixelSize: 13
+                                color: {
+                                    if (keycap.disabled)
+                                        return Qt.alpha(Config.textColor, 0.6);
+                                    if (keycap.selected)
+                                        return Config.activeIndicatorFg;
+                                    return Config.subtextColor;
+                                }
+
+                                Behavior on color {
+                                    ColorAnimation { duration: Config.animDurationShort }
+                                }
+                            }
+
+                            Text {
+                                textFormat: Text.PlainText
+                                text: root.profileLabel(keycap.profile)
+                                font.family: Config.font
+                                font.pixelSize: 11
+                                font.weight: keycap.selected ? Font.DemiBold : Font.Medium
+                                color: {
+                                    if (keycap.disabled)
+                                        return Qt.alpha(Config.textColor, 0.6);
+                                    if (keycap.selected)
+                                        return Config.activeIndicatorFg;
+                                    return Config.subtextColor;
+                                }
+
+                                Behavior on color {
+                                    ColorAnimation { duration: Config.animDurationShort }
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            id: keyMouse
+                            anchors.fill: parent
+                            enabled: !keycap.disabled
+                            hoverEnabled: true
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: PowerProfiles.profile = keycap.profile
+                        }
                     }
                 }
             }

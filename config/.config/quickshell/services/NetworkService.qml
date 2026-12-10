@@ -37,8 +37,10 @@ Singleton {
             else
                 connectionOwner = null;
         }
-        if (wifiViews === 0)
+        if (wifiViews === 0) {
+            accessPointsDebounce.stop();
             accessPoints = [];
+        }
         _syncScanner();
     }
 
@@ -212,9 +214,15 @@ Singleton {
 
     // --- INTERNAL: Build accessPoints from native API ---
 
+    Timer {
+        id: accessPointsDebounce
+        interval: 200
+        onTriggered: root._rebuildAccessPoints()
+    }
+
     function _scheduleAccessPointsUpdate() {
-        if (wifiViews > 0)
-            Qt.callLater(root._rebuildAccessPoints);
+        if (wifiViews > 0 && !accessPointsDebounce.running)
+            accessPointsDebounce.start();
     }
 
     function _rebuildAccessPoints() {

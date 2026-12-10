@@ -1,8 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Quickshell
 import QtQuick.Layouts
-import QtQuick.Controls
 import Quickshell.Services.Notifications
 
 import qs.config
@@ -57,6 +55,8 @@ Item {
 
     readonly property var defaultAction: actions.find(action => action?.identifier === "default") ?? null
     readonly property var visibleActions: actions.filter(action => action && action.identifier !== "default")
+    readonly property url iconSource: NotificationService.getIconSource(root.appIcon, root.image)
+    readonly property bool hasVisual: (iconSource + "") !== "" && notifImage.status !== Image.Error
 
     HoverHandler {
         id: hover
@@ -88,7 +88,7 @@ Item {
     // DIMENSIONS
     // ========================================================================
 
-    readonly property int visualHeight: contentColumn.implicitHeight + 24
+    readonly property int visualHeight: contentColumn.implicitHeight + (popupMode ? 24 : 20)
     implicitWidth: Config.notifWidth
 
     implicitHeight: {
@@ -98,7 +98,7 @@ Item {
             return 0;
         if (!wrapper)
             return 0;
-        return visualHeight + Config.notifSpacing;
+        return popupMode ? visualHeight + Config.notifSpacing : visualHeight;
     }
 
     visible: !isCollapsed && (popupMode ? showPopup : true) && opacity > 0 && wrapper !== null
@@ -107,132 +107,178 @@ Item {
     // VISUAL
     // ========================================================================
 
-    // Container with clipping
     Rectangle {
         id: clippedContainer
         width: parent.width
         height: root.visualHeight
         visible: root.wrapper !== null
-        radius: Config.radiusLarge
+        radius: root.popupMode ? 6 : 4
         clip: true
-        color: "transparent"
+        color: {
+            if (root.popupMode)
+                return Config.backgroundTransparentColor;
+            if (root.isUrgent)
+                return hover.hovered ? Qt.alpha(Config.errorColor, 0.14) : Qt.alpha(Config.errorColor, 0.10);
+            return hover.hovered ? Qt.alpha(Config.textColor, 0.06) : "transparent";
+        }
+        border.width: root.popupMode ? 1 : 0
+        border.color: root.isUrgent ? Qt.alpha(Config.errorColor, 0.45) : Qt.alpha(Config.textColor, 0.18)
 
-        // Background
-        Rectangle {
-            anchors.fill: parent
-            color: Config.backgroundTransparentColor
+        Behavior on color {
+            ColorAnimation {
+                duration: Config.animDurationShort
+            }
         }
 
-        // Progress bar (only in popup mode)
+        // Bottom hairline (history mode)
+        Rectangle {
+            visible: !root.popupMode
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: Qt.alpha(Config.textColor, 0.08)
+        }
+
+        // Expiry progress hairline (popup mode)
         Rectangle {
             visible: root.popupMode
             anchors.bottom: parent.bottom
             anchors.left: parent.left
-            height: 3
+            height: 1.5
             width: parent.width * (1.0 - root.progress)
-            color: root.isUrgent ? Config.errorColor : Config.accentColor
+            color: Qt.alpha(Config.textColor, 0.35)
         }
 
         // Content
         ColumnLayout {
             id: contentColumn
             anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.topMargin: 12
-            anchors.bottomMargin: 12
-            anchors.rightMargin: root.popupMode ? 38 : 12
+            anchors.leftMargin: root.popupMode ? 12 : 8
+            anchors.rightMargin: root.popupMode ? 12 : 8
+            anchors.topMargin: root.popupMode ? 12 : 10
+            anchors.bottomMargin: root.popupMode ? 12 : 10
             spacing: 8
 
-            // Main row: Icon + Text
+            // Main row: Optional Icon/Image + Text
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 12
+                spacing: 10
 
-                // Icon / Image
+                // 36x36 square icon/image (only when present)
                 Rectangle {
-                    Layout.preferredWidth: 42
-                    Layout.preferredHeight: 42
+                    visible: root.hasVisual
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 36
                     Layout.alignment: Qt.AlignTop
-                    radius: width / 2
+                    radius: 4
                     clip: true
-                    color: root.isUrgent ? Qt.alpha(Config.errorColor, 0.2) : Config.surface1Color
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Qt.alpha(Config.textColor, 0.12)
 
                     Image {
                         id: notifImage
                         anchors.fill: parent
-                        anchors.margins: root.image !== "" ? 0 : 8
+                        anchors.margins: root.image !== "" ? 0 : 5
                         fillMode: Image.PreserveAspectCrop
 
                         asynchronous: true
+                        cache: false
                         smooth: true
-                        sourceSize: Qt.size(128, 128)
+                        sourceSize: Qt.size(84, 84)
 
-                        source: NotificationService.getIconSource(root.appIcon, root.image)
-
-
-                    }
-
-                    // Fallback icon if there is no image
-                    Text {
-                        textFormat: Text.PlainText
-                        visible: notifImage.status === Image.Error || (notifImage.source + "") === ""
-                        anchors.centerIn: parent
-                        text: "󰍡"
-                        font.family: Config.font
-                        font.pixelSize: 20
-                        color: Config.subtextColor
+                        source: root.iconSource
                     }
                 }
 
-                // Texts
+                // Text column
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: 3
 
-                    // Header: Title + App Name + Time
+                    // Top meta row: APPNAME [· URGENT] + timeStr + dismiss ×
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 5
+                        spacing: 6
 
                         Text {
-                            text: root.summary
-                            color: Config.textColor
-                            font.family: Config.font
-                            font.pixelSize: Config.fontSizeNormal
-                            font.bold: true
+                            textFormat: Text.PlainText
+                            text: root.isUrgent ? (root.appName.toUpperCase() + " · URGENT") : root.appName.toUpperCase()
+                            color: root.isUrgent ? Config.errorColor : Config.mutedColor
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 11
+                            font.letterSpacing: 0.8
+                            font.weight: root.isUrgent ? Font.DemiBold : Font.Medium
                             Layout.fillWidth: true
                             elide: Text.ElideRight
-                            textFormat: Text.PlainText
                         }
 
                         Text {
                             textFormat: Text.PlainText
-                            text: root.appName
-                            color: root.isUrgent ? Config.errorColor : Config.accentColor
-                            font.family: Config.font
-                            font.pixelSize: 10
-                            font.bold: true
-                            opacity: 0.8
+                            visible: !root.popupMode && root.timeStr !== ""
+                            text: root.timeStr
+                            color: Config.mutedColor
+                            font.family: "JetBrainsMono Nerd Font"
+                            font.pixelSize: 11
+                        }
+
+                        Rectangle {
+                            id: closeButton
+                            Layout.preferredWidth: 18
+                            Layout.preferredHeight: 18
+                            radius: 3
+                            color: closeMouseArea.containsMouse ? Qt.alpha(Config.textColor, 0.10) : "transparent"
+                            opacity: root.popupMode || hover.hovered || closeMouseArea.containsMouse ? 1.0 : 0.45
+
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: Config.animDurationShort
+                                }
+                            }
+
+                            Text {
+                                textFormat: Text.PlainText
+                                anchors.centerIn: parent
+                                text: "×"
+                                font.family: "JetBrainsMono Nerd Font"
+                                font.pixelSize: 13
+                                color: closeMouseArea.containsMouse ? Config.textColor : Config.mutedColor
+                            }
+
+                            MouseArea {
+                                id: closeMouseArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: mouse => {
+                                    mouse.accepted = true;
+                                    root.startExitAnimation(true);
+                                }
+                            }
                         }
                     }
 
-                    // Time (only in history)
+                    // Summary
                     Text {
-                        textFormat: Text.PlainText
-                        visible: !root.popupMode && root.timeStr !== ""
-                        text: root.timeStr
-                        color: Config.subtextColor
+                        text: root.summary
+                        color: Config.textColor
                         font.family: Config.font
-                        font.pixelSize: 10
-                        opacity: 0.7
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        visible: text !== ""
+                        textFormat: Text.PlainText
                     }
 
-                    // Notification body
+                    // Body
                     Text {
                         text: root.body
                         color: Config.subtextColor
                         font.family: Config.font
-                        font.pixelSize: Config.fontSizeSmall
+                        font.pixelSize: 12
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                         elide: Text.ElideRight
@@ -243,6 +289,8 @@ Item {
                     }
                 }
             }
+
+            // Action buttons
             Flow {
                 Layout.fillWidth: true
                 visible: root.visibleActions.length > 0
@@ -250,70 +298,47 @@ Item {
 
                 Repeater {
                     model: root.visibleActions
-                    delegate: Button {
+                    delegate: Rectangle {
+                        id: actionBtn
                         required property NotificationAction modelData
-                        text: modelData?.text || "Open"
-                        onClicked: modelData?.invoke()
+
+                        height: 26
+                        width: actionLabel.implicitWidth + 18
+                        radius: 4
+                        color: actionMouse.containsMouse ? Qt.alpha(Config.textColor, 0.08) : "transparent"
+                        border.width: 1
+                        border.color: Qt.alpha(Config.textColor, 0.14)
+
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: Config.animDurationShort
+                            }
+                        }
+
+                        Text {
+                            id: actionLabel
+                            textFormat: Text.PlainText
+                            anchors.centerIn: parent
+                            text: actionBtn.modelData?.text || "Open"
+                            font.family: Config.font
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            color: actionMouse.containsMouse ? Config.textColor : Config.subtextColor
+                        }
+
+                        MouseArea {
+                            id: actionMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: mouse => {
+                                mouse.accepted = true;
+                                actionBtn.modelData?.invoke();
+                            }
+                        }
                     }
                 }
-            }
-        }
-
-    }
-
-    // Outer border (hover state)
-    Rectangle {
-        width: parent.width
-        height: root.visualHeight
-        radius: Config.radiusLarge
-        color: "transparent"
-        border.width: 1
-        border.color: {
-            if (root.isUrgent)
-                return Config.errorColor;
-            if (hover.hovered)
-                return Config.surface2Color;
-            return "transparent";
-        }
-    }
-
-    Rectangle {
-        id: closeButton
-        visible: root.popupMode
-        width: 22
-        height: 22
-        radius: 11
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.topMargin: 8
-        anchors.rightMargin: 8
-        color: closeMouseArea.containsMouse ? Config.surface2Color : Qt.alpha(Config.surface1Color, 0.8)
-        z: 3
-
-        Behavior on color {
-            ColorAnimation {
-                duration: Config.animDurationShort
-            }
-        }
-
-        Text {
-            textFormat: Text.PlainText
-            anchors.centerIn: parent
-            text: "󰅖"
-            font.family: Config.font
-            font.pixelSize: 11
-            color: Config.textColor
-        }
-
-        MouseArea {
-            id: closeMouseArea
-            anchors.fill: parent
-            hoverEnabled: true
-            acceptedButtons: Qt.LeftButton
-            cursorShape: Qt.PointingHandCursor
-            onClicked: mouse => {
-                mouse.accepted = true;
-                root.startExitAnimation(true);
             }
         }
     }

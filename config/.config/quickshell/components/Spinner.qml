@@ -22,6 +22,6 @@ Text {
         to: 360
         duration: 800
         loops: Animation.Infinite
-        running: root.running
+        running: root.running && root.visible
     }
 }

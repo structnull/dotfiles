@@ -28,13 +28,14 @@ BarButton {
     visible: BatteryService.hasBattery || BatteryService.isPlugged
     contentItem: content
     onClicked: togglePopup()
+    onRightClicked: BatteryService.cyclePowerProfile()
     accessibleName: "Battery, " + (BatteryService.hasBattery ? BatteryService.percentage + " percent, " : "")
-        + BatteryService.statusText
+        + BatteryService.statusText + ". Right click to cycle power profile."
 
     RowLayout {
         id: content
         anchors.centerIn: parent
-        spacing: 4
+        spacing: 5
 
         Text {
             textFormat: Text.PlainText
@@ -43,13 +44,19 @@ BarButton {
             font.pixelSize: Config.fontSizeNormal + 1
             font.bold: true
             color: {
-                if (BatteryService.isCharging)
-                    return Config.accentColor;
                 if (BatteryService.isLow)
                     return Config.errorColor;
+                if (BatteryService.isCharging || BatteryService.isFull || BatteryService.isChargeLimited)
+                    return Config.successColor;
+                if (BatteryService.percentage <= 30)
+                    return Config.warningColor;
                 if (BatteryService.isPlugged)
                     return Config.accentColor;
                 return Config.textColor;
+            }
+
+            Behavior on color {
+                ColorAnimation { duration: Config.animDuration }
             }
         }
 
@@ -57,7 +64,7 @@ BarButton {
             textFormat: Text.PlainText
             visible: BatteryService.hasBattery
             text: BatteryService.percentage + "%"
-            font.family: Config.font
+            font.family: "JetBrainsMono Nerd Font"
             font.pixelSize: Config.fontSizeSmall - 1
             font.bold: true
             color: Config.textColor

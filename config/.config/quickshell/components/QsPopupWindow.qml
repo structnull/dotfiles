@@ -70,6 +70,7 @@ PanelWindow {
         if (!visible || isClosing)
             return;
         isClosing = true;
+        grabTimer.stop();
         openAnimation.stop();
         closeAnimation.restart();
     }
@@ -114,6 +115,8 @@ PanelWindow {
         id: grabTimer
         interval: 10
         onTriggered: {
+            if (!root.visible || root.isClosing)
+                return;
             focusGrab.active = true;
             background.forceActiveFocus();
         }
@@ -127,6 +130,7 @@ PanelWindow {
             openAnimation.restart();
             grabTimer.restart();
         } else {
+            grabTimer.stop();
             focusGrab.active = false;
             openAnimation.stop();
             closeAnimation.stop();

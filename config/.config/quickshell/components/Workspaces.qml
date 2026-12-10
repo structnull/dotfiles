@@ -138,11 +138,6 @@ Item {
                                 duration: Config.animDurationShort
                             }
                         }
-                        Behavior on height {
-                            NumberAnimation {
-                                duration: Config.animDurationShort
-                            }
-                        }
                         Behavior on opacity {
                             NumberAnimation {
                                 duration: Config.animDurationShort

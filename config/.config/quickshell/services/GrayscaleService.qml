@@ -57,14 +57,13 @@ Singleton {
     }
 
     function runApply(active: bool) {
-        if (root.shaderDir === "")
+        if (active && root.shaderDir === "")
             return;
 
-        // Toggle between two real shaders: unsetting screen_shader and
-        // setting a path again can silently do nothing. Hyprland 0.56+
-        // parses via the Lua config, so set through hyprctl eval.
-        const shader = active ? "grayscale.glsl" : "passthrough.glsl";
-        const shaderPath = JSON.stringify(root.shaderDir + "/" + shader);
+        // Clear screen_shader to "" on disable so Hyprland skips the fullscreen
+        // shader pass and preserves direct scanout. Hyprland 0.56+ parses via
+        // the Lua config, so set through hyprctl eval.
+        const shaderPath = JSON.stringify(active ? (root.shaderDir + "/grayscale.glsl") : "");
         applyProcess.exec(["hyprctl", "eval", "hl.config({decoration = {screen_shader = " + shaderPath + "}})"]);
     }
 
@@ -107,7 +106,8 @@ Singleton {
                 root.runApply(root.pendingActive);
                 return;
             }
-            root.refresh();
+            if (exitCode !== 0 || exitStatus !== 0)
+                root.refresh();
         }
     }
 

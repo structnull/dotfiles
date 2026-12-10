@@ -22,11 +22,11 @@ vec3 sRGBToLinear(vec3 c) {
     );
 }
 
-vec3 linearTosRGB(vec3 c) {
+float linearTosRGB(float c) {
     c = max(c, 0.0);
     return mix(
         c * 12.92,
-        1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055,
+        1.055 * pow(c, 1.0 / 2.4) - 0.055,
         step(0.0031308, c)
     );
 }
@@ -43,7 +43,7 @@ void main() {
     float linearLum = dot(linearColor, vec3(0.2126, 0.7152, 0.0722));
 
     // Convert the resulting linear-light gray back to display sRGB.
-    vec3 gray = linearTosRGB(vec3(linearLum));
+    float gray = linearTosRGB(linearLum);
 
     // A subtle paper-like white balance. Normalize the tint to unit BT.709
     // luminance so it changes chromaticity without changing overall exposure.

@@ -7,8 +7,8 @@ local config = {
         { name = "immediate-title", immediate = true, match = { title = [[^(glxgears|vkcubepp|hl_linux)$]] } },
 
         -- Media Players & UI Apps (Opacity & Grouping)
-        { name = "opacity-chat", opacity = "0.70 0.60", match = { class = [[^(Spotify|vesktop|io.github.yapfast.Yapfast)$]] } },
-        { name = "opacity-tools", opacity = "0.75 0.80", match = { class = [[^(code-oss|md.obsidian.Obsidian|codium|pcmanfm-qt|org.kde.polkit-kde-authentication-agent-1)$]] } },
+        { name = "opacity-chat", opacity = "0.70 0.60", match = { class = [[^([Ss]potify|vesktop|io.github.yapfast.Yapfast)$]] } },
+        { name = "opacity-tools", opacity = "0.80 0.80", match = { class = [[^(code-oss|md.obsidian.Obsidian|codium|pcmanfm-qt|org.kde.polkit-kde-authentication-agent-1)$]] } },
         { name = "group-deny", group = "deny", match = { class = [[^(.*rnote.*|scrcpy|speedynote)$]] } },
 
         -- General Floating & Dialogs 
@@ -30,8 +30,8 @@ local config = {
         { name = "idle-fs", idle_inhibit = "focus", match = { class = [[^(firefox)$]], fullscreen = true } },
 
         -- Privacy / Screen Share Blocking
-        -- { name = "no-share-classes", no_screen_share = true, match = { class = [[^(vesktop|org\.keepassxc\.KeePassXC)$]] } },
-        -- { name = "no-share-titles", no_screen_share = true, match = { title = [[^(.*[Ww]hats[Aa]pp.*|.*\) Inbox|Inbox|All mail)(.*)$]] } },
+        { name = "no-share-classes", no_screen_share = true, match = { class = [[^(vesktop|org\.keepassxc\.KeePassXC)$]] } },
+        { name = "no-share-titles", no_screen_share = true, match = { title = [[^(.*[Ww]hats[Aa]pp.*|.*\) Inbox|Inbox|All mail)(.*)$]] } },
 
         -- Workspaces
         { name = "special-scrolling-focused", scrolling_width = 1.0, match = { workspace = "special" } },

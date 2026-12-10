@@ -33,10 +33,12 @@ PanelWindow {
     onAnchorItemChanged: { if (!anchorItem) close(); }
     onRootMenuHandleChanged: { if (!rootMenuHandle) close(); }
     onVisibleChanged: {
-        if (visible)
+        if (visible) {
             TrayService.registerActiveMenu(root);
-        else
+        } else {
+            focusTimer.stop();
             TrayService.unregisterActiveMenu(root);
+        }
     }
 
     // Size
@@ -96,6 +98,7 @@ PanelWindow {
             return;
 
         isClosing = true;
+        focusTimer.stop();
         openAnimation.stop();
         closeAnimation.restart();
     }
@@ -132,6 +135,8 @@ PanelWindow {
         id: focusTimer
         interval: 50
         onTriggered: {
+            if (!root.visible || root.isClosing)
+                return;
             focusGrab.active = true;
             background.forceActiveFocus();
         }

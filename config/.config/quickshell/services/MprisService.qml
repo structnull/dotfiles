@@ -69,7 +69,7 @@ Singleton {
     onActivePlayerChanged: updateOrderedList()
 
     Timer {
-        interval: 250
+        interval: 1000
         repeat: true
         running: root.progressConsumers > 0 && root.hasProgress && root.isPlaying
         onTriggered: root.activePlayer?.positionChanged()

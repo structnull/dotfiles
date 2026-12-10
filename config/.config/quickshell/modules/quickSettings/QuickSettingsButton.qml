@@ -22,13 +22,11 @@ BarButton {
     }
 
     property bool popupLoaded: false
+    property bool volumePopupLoaded: false
     property bool volumePopupVisible: false
     property real volumePopupX: 0
     property real volumePopupY: 0
     readonly property var popupWindow: quickSettingsLoader.active ? quickSettingsLoader.item : null
-
-    readonly property real barVolumeValue: AudioService.volumeKnown ? AudioService.volume : 0
-    readonly property int barVolumePercent: Math.round(Math.max(0, Math.min(1.5, barVolumeValue)) * 100)
 
     function togglePopup() {
         if (popupWindow) {
@@ -46,6 +44,8 @@ BarButton {
         const pos = outputIconCell.mapToGlobal(outputIconCell.width / 2, outputIconCell.height);
         volumePopupX = pos.x;
         volumePopupY = pos.y;
+        volumePopupUnloadTimer.stop();
+        volumePopupLoaded = true;
         volumePopupVisible = true;
         volumePopupTimer.restart();
     }
@@ -68,11 +68,6 @@ BarButton {
     contentItem: iconsLayout
     onClicked: togglePopup()
     Component.onDestruction: OsdService.suppress(root, false)
-
-    Connections {
-        target: Hyprland
-        function onFocusedMonitorChanged() { root.syncOsdAnchor(); }
-    }
 
     Connections {
         target: OsdService
@@ -231,7 +226,20 @@ BarButton {
         id: volumePopupTimer
         interval: 900
         repeat: false
-        onTriggered: root.volumePopupVisible = false
+        onTriggered: {
+            root.volumePopupVisible = false;
+            volumePopupUnloadTimer.restart();
+        }
+    }
+
+    Timer {
+        id: volumePopupUnloadTimer
+        interval: 150
+        repeat: false
+        onTriggered: {
+            if (!root.volumePopupVisible)
+                root.volumePopupLoaded = false;
+        }
     }
 
     Timer {
@@ -241,68 +249,76 @@ BarButton {
         onTriggered: OsdService.suppress(root, false)
     }
 
-    PanelWindow {
-        id: volumeHoverPopup
-        visible: root.volumePopupVisible || popupContent.popupProgress > 0.01
-        implicitWidth: popupContent.width
-        implicitHeight: popupContent.height
-        color: "transparent"
-        screen: root.hostScreen
+    LazyLoader {
+        id: volumePopupLoader
+        active: root.volumePopupLoaded
 
-        anchors {
-            top: true
-            left: true
-        }
+        PanelWindow {
+            id: volumeHoverPopup
+            readonly property real barVolumeValue: AudioService.volumeKnown ? AudioService.volume : 0
+            readonly property int barVolumePercent: Math.round(Math.max(0, Math.min(1.5, barVolumeValue)) * 100)
 
-        margins.left: {
-            const screenWidth = screen ? screen.width : 1920;
-            const screenOffsetX = screen ? screen.x : 0;
-            const localX = root.volumePopupX - screenOffsetX;
-            return Math.max(8, Math.min(screenWidth - popupContent.width - 8, localX - (popupContent.width / 2)));
-        }
-        margins.top: {
-            const screenOffsetY = screen ? screen.y : 0;
-            return (root.volumePopupY - screenOffsetY) + 8;
-        }
+            visible: root.volumePopupVisible || popupContent.popupProgress > 0.01
+            implicitWidth: popupContent.width
+            implicitHeight: popupContent.height
+            color: "transparent"
+            screen: root.hostScreen
 
-        exclusionMode: ExclusionMode.Ignore
-        exclusiveZone: 0
-
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.namespace: "qs_modules"
-
-        Rectangle {
-            id: popupContent
-            property real popupProgress: root.volumePopupVisible ? 1.0 : 0.0
-
-            width: percentText.implicitWidth + 22
-            height: 28
-            radius: height / 2
-            color: Config.backgroundTransparentColor
-            border.width: 1
-            border.color: Qt.alpha(Config.textColor, 0.15)
-            opacity: popupProgress
-            y: -4 + (4 * popupProgress)
-            scale: 0.94 + (0.06 * popupProgress)
-            transformOrigin: Item.Top
-
-            Behavior on popupProgress {
-                NumberAnimation {
-                    duration: root.volumePopupVisible ? 90 : 130
-                    easing.type: root.volumePopupVisible ? Easing.OutCubic : Easing.InCubic
-                }
+            anchors {
+                top: true
+                left: true
             }
 
-            Text {
-                textFormat: Text.PlainText
-                id: percentText
-                anchors.centerIn: parent
-                text: "[" + root.barVolumePercent + "%]"
-                font.family: Config.font
-                font.pixelSize: 12
-                font.bold: true
-                color: AudioService.muted ? Config.mutedColor : Config.accentColor
-                opacity: popupContent.popupProgress
+            margins.left: {
+                const screenWidth = screen ? screen.width : 1920;
+                const screenOffsetX = screen ? screen.x : 0;
+                const localX = root.volumePopupX - screenOffsetX;
+                return Math.max(8, Math.min(screenWidth - popupContent.width - 8, localX - (popupContent.width / 2)));
+            }
+            margins.top: {
+                const screenOffsetY = screen ? screen.y : 0;
+                return (root.volumePopupY - screenOffsetY) + 8;
+            }
+
+            exclusionMode: ExclusionMode.Ignore
+            exclusiveZone: 0
+
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.namespace: "qs_modules"
+
+            Rectangle {
+                id: popupContent
+                property real popupProgress: root.volumePopupVisible ? 1.0 : 0.0
+
+                width: percentText.implicitWidth + 22
+                height: 28
+                radius: height / 2
+                color: Config.backgroundTransparentColor
+                border.width: 1
+                border.color: Qt.alpha(Config.textColor, 0.15)
+                opacity: popupProgress
+                y: -4 + (4 * popupProgress)
+                scale: 0.94 + (0.06 * popupProgress)
+                transformOrigin: Item.Top
+
+                Behavior on popupProgress {
+                    NumberAnimation {
+                        duration: root.volumePopupVisible ? 90 : 130
+                        easing.type: root.volumePopupVisible ? Easing.OutCubic : Easing.InCubic
+                    }
+                }
+
+                Text {
+                    textFormat: Text.PlainText
+                    id: percentText
+                    anchors.centerIn: parent
+                    text: "[" + volumeHoverPopup.barVolumePercent + "%]"
+                    font.family: Config.font
+                    font.pixelSize: 12
+                    font.bold: true
+                    color: AudioService.muted ? Config.mutedColor : Config.accentColor
+                    opacity: popupContent.popupProgress
+                }
             }
         }
     }

@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
+
 import QtQuick
-import QtQuick.Shapes
 import QtQuick.Layouts
-import Quickshell.Services.UPower
+import QtQuick.Shapes
 import qs.config
 import qs.services
 import "../../components/"
@@ -10,11 +10,15 @@ import "../../components/"
 QsPopupWindow {
     id: root
 
-    popupWidth: 380
-    popupMaxHeight: 720
+    popupWidth: 420
+    popupMaxHeight: 620
     anchorSide: "left"
     contentImplicitHeight: monitorContent.implicitHeight
+
+    property string activeTab: "metrics" // "metrics" | "procs"
+
     property bool _monitorRegistered: false
+    property bool _procsRegistered: false
 
     function syncMonitoring() {
         if (_monitorRegistered === visible)
@@ -26,80 +30,106 @@ QsPopupWindow {
             SystemMonitorService.releaseWindow();
     }
 
-    onVisibleChanged: syncMonitoring()
-    Component.onCompleted: syncMonitoring()
-    Component.onDestruction: {
-        if (_monitorRegistered)
-            SystemMonitorService.releaseWindow();
+    function syncProcsConsumer() {
+        const wantProcs = visible && activeTab === "procs";
+        if (_procsRegistered === wantProcs)
+            return;
+        _procsRegistered = wantProcs;
+        if (wantProcs)
+            SystemMonitorService.acquireProcs();
+        else
+            SystemMonitorService.releaseProcs();
     }
 
-    readonly property bool hasGpu: SystemMonitorService.gpuType !== "unknown"
-    readonly property color accentBlue: Config.accentColor
-    readonly property color okColor: "#4fd18b"
-    readonly property color warnColor: "#f2c14e"
-    readonly property color dangerColor: "#ff6b6b"
+    onVisibleChanged: {
+        syncMonitoring();
+        syncProcsConsumer();
+    }
 
-    function usageColor(usage: int): color {
+    onActiveTabChanged: {
+        syncProcsConsumer();
+    }
+
+    Component.onCompleted: {
+        syncMonitoring();
+        syncProcsConsumer();
+    }
+
+    Component.onDestruction: {
+        if (_procsRegistered) {
+            _procsRegistered = false;
+            SystemMonitorService.releaseProcs();
+        }
+        if (_monitorRegistered) {
+            _monitorRegistered = false;
+            SystemMonitorService.releaseWindow();
+        }
+    }
+
+    readonly property string monoFont: "JetBrainsMono Nerd Font"
+    readonly property bool hasGpu: SystemMonitorService.gpuType !== "unknown"
+
+    // Minimalist hairline palette — 100% Matugen / Config tokens
+    readonly property color hairline: Qt.alpha(Config.textColor, 0.10)
+    readonly property color hairlineStrong: Qt.alpha(Config.textColor, 0.16)
+    readonly property color rowDivider: Qt.alpha(Config.textColor, 0.07)
+
+    readonly property int cpuHistoryPeak: {
+        const hist = SystemMonitorService.cpuHistory;
+        if (!hist || hist.length === 0)
+            return 0;
+        let peak = 0;
+        for (let i = 0; i < hist.length; i++) {
+            const v = Number(hist[i]) || 0;
+            if (v > peak)
+                peak = v;
+        }
+        return Math.round(peak);
+    }
+
+    readonly property int hottestCoreIndex: {
+        const cores = SystemMonitorService.cpuCoreUsages;
+        if (!cores || cores.length === 0)
+            return -1;
+        let maxIdx = -1;
+        let maxVal = 15;
+        for (let i = 0; i < cores.length; i++) {
+            const v = Number(cores[i]) || 0;
+            if (v > maxVal) {
+                maxVal = v;
+                maxIdx = i;
+            }
+        }
+        return maxIdx;
+    }
+
+    function railColor(usage: int): color {
         if (usage >= 90)
-            return dangerColor;
-        if (usage >= 70)
-            return warnColor;
-        return accentBlue;
+            return Config.errorColor;
+        if (usage >= 75)
+            return Config.warningColor;
+        return Qt.alpha(Config.textColor, 0.85);
+    }
+
+    function metricValueColor(usage: int): color {
+        if (usage >= 90)
+            return Config.errorColor;
+        if (usage >= 75)
+            return Config.warningColor;
+        return Config.textColor;
     }
 
     function tempColor(temp: int): color {
         if (temp >= 85)
-            return dangerColor;
+            return Config.errorColor;
         if (temp >= 70)
-            return warnColor;
-        return okColor;
+            return Config.warningColor;
+        return Config.successColor;
     }
-
-    function profileForIndex(index: int): int {
-        if (index === 0)
-            return PowerProfile.PowerSaver;
-        if (index === 2)
-            return PowerProfile.Performance;
-        return PowerProfile.Balanced;
-    }
-
-    function indexForProfile(profile: int): int {
-        if (profile === PowerProfile.PowerSaver)
-            return 0;
-        if (profile === PowerProfile.Performance)
-            return 2;
-        return 1;
-    }
-
-    function profileIcon(profile: int): string {
-        if (profile === PowerProfile.PowerSaver)
-            return "";
-        if (profile === PowerProfile.Performance)
-            return "";
-        return "";
-    }
-
-    function profileLabel(profile: int): string {
-        if (profile === PowerProfile.PowerSaver)
-            return "Saver";
-        if (profile === PowerProfile.Performance)
-            return "Perf";
-        return "Balanced";
-    }
-
-    function profileColor(profile: int): color {
-        if (profile === PowerProfile.PowerSaver)
-            return okColor;
-        if (profile === PowerProfile.Performance)
-            return warnColor;
-        return accentBlue;
-    }
-
-    readonly property int selectedPowerIndex: indexForProfile(PowerProfiles.profile)
 
     ColumnLayout {
         id: monitorContent
-        anchors.fill: parent
+        width: parent.width
         spacing: 14
 
         // ==================== HEADER ====================
@@ -108,691 +138,850 @@ QsPopupWindow {
             spacing: 10
 
             Text {
-                textFormat: Text.PlainText
-                text: "SYS  MONITOR"
-                font.family: Config.font
-                font.pixelSize: 13
-                font.bold: true
-                font.letterSpacing: 3.5
-                color: Config.mutedColor
-                opacity: 0.7
                 Layout.fillWidth: true
-            }
-
-            Rectangle {
-                implicitWidth: 4
-                implicitHeight: 4
-                radius: 2
-                color: root.accentBlue
-                opacity: 0.5
-            }
-
-            Text {
                 textFormat: Text.PlainText
-                text: SystemMonitorService.uptime
+                text: "System"
                 font.family: Config.font
-                font.pixelSize: 13
-                font.bold: true
-                color: Config.mutedColor
-                opacity: 0.5
+                font.pixelSize: 16
+                font.weight: Font.DemiBold
+                color: Config.textColor
+            }
+
+            // Flat hairline-bordered Metrics | Processes toggle
+            Rectangle {
+                Layout.preferredHeight: 28
+                Layout.preferredWidth: tabRow.implicitWidth
+                Layout.alignment: Qt.AlignVCenter
+                radius: 5
+                color: "transparent"
+                border.width: 1
+                border.color: root.hairlineStrong
+                clip: true
+
+                RowLayout {
+                    id: tabRow
+                    anchors.fill: parent
+                    spacing: 0
+
+                    FlatToggleButton {
+                        label: "Metrics"
+                        selected: root.activeTab === "metrics"
+                        onActivated: root.activeTab = "metrics"
+                    }
+
+                    Rectangle {
+                        Layout.preferredWidth: 1
+                        Layout.fillHeight: true
+                        color: root.hairline
+                    }
+
+                    FlatToggleButton {
+                        label: "Processes"
+                        selected: root.activeTab === "procs"
+                        onActivated: root.activeTab = "procs"
+                    }
+                }
             }
         }
 
-        // ==================== CPU WIREFRAME RING ====================
-        Item {
-            id: cpuGauge
-            Layout.preferredWidth: 170
-            Layout.preferredHeight: 170
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: 4
-            Layout.bottomMargin: 4
+        Hairline {}
 
-            property int cpuUsage: SystemMonitorService.cpuUsage
-            property real animUsage: 0
+        // ==================== METRICS VIEW ====================
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: root.activeTab === "metrics"
+            spacing: 14
 
-            onCpuUsageChanged: animUsage = cpuUsage
-            Component.onCompleted: animUsage = cpuUsage
+            // ---- CPU SECTION ----
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 12
 
-            Behavior on animUsage {
-                NumberAnimation {
-                    duration: 600
-                    easing.type: Easing.OutCubic
-                }
-            }
+                // Top row: CPU% on left, Temperature + Load average on right
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
 
-            Shape {
-                anchors.fill: parent
-                antialiasing: true
-                ShapePath {
-                    fillColor: "transparent"
-                    strokeColor: Qt.alpha(Config.surface2Color, 0.4)
-                    strokeWidth: 0.5
-                    PathAngleArc { centerX: cpuGauge.width / 2; centerY: cpuGauge.height / 2; radiusX: 52; radiusY: 52; startAngle: 0; sweepAngle: 360 }
-                }
-                ShapePath {
-                    fillColor: "transparent"
-                    strokeColor: Qt.alpha(Config.surface2Color, 0.5)
-                    strokeWidth: 2.5
-                    PathAngleArc { centerX: cpuGauge.width / 2; centerY: cpuGauge.height / 2; radiusX: 62; radiusY: 62; startAngle: 0; sweepAngle: 360 }
-                }
-            }
-            Repeater {
-                model: 4
-                Shape {
-                    id: gaugeTick
-                    antialiasing: true
-                    required property int index
-                    anchors.fill: parent
-                    readonly property real angle: index * Math.PI / 2 - Math.PI / 2
-                    ShapePath {
-                        fillColor: "transparent"
-                        strokeColor: Qt.alpha(Config.surface2Color, 0.6)
-                        strokeWidth: 0.8
-                        startX: cpuGauge.width / 2 + 48 * Math.cos(gaugeTick.angle)
-                        startY: cpuGauge.height / 2 + 48 * Math.sin(gaugeTick.angle)
-                        PathLine { x: cpuGauge.width / 2 + 55 * Math.cos(gaugeTick.angle); y: cpuGauge.height / 2 + 55 * Math.sin(gaugeTick.angle) }
-                    }
-                }
-            }
+                    ColumnLayout {
+                        Layout.alignment: Qt.AlignLeft | Qt.AlignBottom
+                        spacing: 1
 
-            Canvas {
-                id: cpuCanvas
-                anchors.fill: parent
-                antialiasing: true
+                        Text {
+                            textFormat: Text.PlainText
+                            text: "CPU"
+                            font.family: root.monoFont
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            font.letterSpacing: 1.4
+                            color: Config.mutedColor
+                        }
 
-                Connections {
-                    target: cpuGauge
-                    function onAnimUsageChanged() {
-                        cpuCanvas.requestPaint();
-                    }
-                }
+                        Row {
+                            spacing: 2
 
-                Connections {
-                    target: Config
-                    function onSurface2ColorChanged() {
-                        cpuCanvas.requestPaint();
-                    }
-                }
+                            Text {
+                                id: cpuPctText
+                                textFormat: Text.PlainText
+                                text: String(SystemMonitorService.cpuUsage)
+                                font.family: root.monoFont
+                                font.pixelSize: 32
+                                font.weight: Font.Bold
+                                color: Config.textColor
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: SystemMonitorService.cpuUsage + " percent CPU usage"
+                            }
 
-                onPaint: {
-                    var ctx = getContext("2d");
-                    ctx.reset();
-
-                    var cx = width / 2;
-                    var cy = height / 2;
-                    var outerR = 72;
-                    var arcR = 62;
-                    var dotCount = 24;
-                    var activeDots = Math.floor((cpuGauge.animUsage / 100) * dotCount);
-                    var accent = root.usageColor(cpuGauge.cpuUsage).toString();
-                    var muted = Config.surface3Color.toString();
-
-                    const startAngle = -Math.PI / 2;
-                    // Progress arc
-                    if (cpuGauge.animUsage > 0) {
-                        var sweep = (cpuGauge.animUsage / 100) * 2 * Math.PI;
-                        ctx.beginPath();
-                        ctx.arc(cx, cy, arcR, startAngle, startAngle + sweep);
-                        ctx.strokeStyle = accent;
-                        ctx.lineWidth = 3;
-                        ctx.lineCap = "round";
-                        ctx.stroke();
+                            Text {
+                                anchors.baseline: cpuPctText.baseline
+                                textFormat: Text.PlainText
+                                text: "%"
+                                font.family: root.monoFont
+                                font.pixelSize: 15
+                                font.weight: Font.Medium
+                                color: Config.mutedColor
+                            }
+                        }
                     }
 
-                    // 24 dot markers on outer ring
-                    for (var i = 0; i < dotCount; i++) {
-                        var angle = (i / dotCount) * 2 * Math.PI - Math.PI / 2;
-                        var dx = cx + outerR * Math.cos(angle);
-                        var dy = cy + outerR * Math.sin(angle);
-                        var isActive = i < activeDots;
-
-                        ctx.beginPath();
-                        ctx.arc(dx, dy, isActive ? 2.8 : 1.6, 0, 2 * Math.PI);
-                        ctx.fillStyle = isActive ? accent : muted;
-                        ctx.fill();
+                    Item {
+                        Layout.fillWidth: true
                     }
-                }
-            }
 
-            // Center text
-            Column {
-                anchors.centerIn: parent
-                spacing: 2
+                    ColumnLayout {
+                        Layout.alignment: Qt.AlignRight | Qt.AlignBottom
+                        spacing: 3
 
-                Text {
-                    textFormat: Text.PlainText
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: SystemMonitorService.cpuUsage + "%"
-                    font.family: Config.font
-                    font.pixelSize: 28
-                    font.bold: true
-                    color: root.usageColor(SystemMonitorService.cpuUsage)
+                        Text {
+                            Layout.alignment: Qt.AlignRight
+                            textFormat: Text.PlainText
+                            text: SystemMonitorService.cpuTemp > 0 ? SystemMonitorService.cpuTemp + "°C" : "—"
+                            font.family: root.monoFont
+                            font.pixelSize: 16
+                            font.weight: Font.DemiBold
+                            color: SystemMonitorService.cpuTemp > 0
+                                ? root.tempColor(SystemMonitorService.cpuTemp)
+                                : Config.mutedColor
 
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: Config.animDuration
+                            Behavior on color {
+                                ColorAnimation { duration: Config.animDuration }
+                            }
+                        }
+
+                        Text {
+                            Layout.alignment: Qt.AlignRight
+                            textFormat: Text.PlainText
+                            text: SystemMonitorService.loadAverage
+                            font.family: root.monoFont
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            font.letterSpacing: 0.2
+                            color: Config.mutedColor
                         }
                     }
                 }
 
-                Text {
-                    textFormat: Text.PlainText
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "CPU"
-                    font.family: Config.font
-                    font.pixelSize: 11
-                    font.bold: true
-                    font.letterSpacing: 2
-                    color: Config.mutedColor
-                    opacity: 0.6
+                // CPU History — OP-1 / Tufte vector sparkline
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    RowLayout {
+                        Layout.fillWidth: true
+
+                        Text {
+                            textFormat: Text.PlainText
+                            text: "24s"
+                            font.family: root.monoFont
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            color: Config.mutedColor
+                        }
+
+                        Item {
+                            Layout.fillWidth: true
+                        }
+
+                        Text {
+                            visible: root.cpuHistoryPeak > 0
+                            textFormat: Text.PlainText
+                            text: "peak " + root.cpuHistoryPeak + "%"
+                            font.family: root.monoFont
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            color: Config.mutedColor
+                        }
+                    }
+
+                    Item {
+                        id: sparklineArea
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 36
+
+                        readonly property var tracePoints: {
+                            const hist = SystemMonitorService.cpuHistory;
+                            const w = width;
+                            const h = height;
+                            if (!hist || hist.length === 0 || w <= 0 || h <= 0)
+                                return [];
+                            const maxSlots = Math.max(24, hist.length);
+                            const topPad = 4;
+                            const bottomPad = 4;
+                            const usableH = Math.max(1, h - topPad - bottomPad);
+                            const usableW = Math.max(1, w - 6);
+                            const pts = [];
+                            for (let i = 0; i < hist.length; i++) {
+                                const slot = (maxSlots - hist.length) + i;
+                                const x = 3 + (slot / (maxSlots - 1)) * usableW;
+                                const clamped = Math.max(0, Math.min(100, Number(hist[i]) || 0));
+                                const y = topPad + (1.0 - clamped / 100.0) * usableH;
+                                pts.push(Qt.point(x, y));
+                            }
+                            return pts;
+                        }
+
+                        Shape {
+                            anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
+                            antialiasing: true
+                            visible: sparklineArea.tracePoints.length > 1
+
+                            ShapePath {
+                                strokeWidth: 1.5
+                                strokeColor: Qt.alpha(Config.textColor, 0.78)
+                                fillColor: "transparent"
+                                capStyle: ShapePath.RoundCap
+                                joinStyle: ShapePath.RoundJoin
+
+                                PathPolyline {
+                                    path: sparklineArea.tracePoints
+                                }
+                            }
+                        }
+
+                        // Live rightmost sample anchor dot
+                        Rectangle {
+                            readonly property bool hasPoint: sparklineArea.tracePoints.length > 0
+                            readonly property point lastPt: hasPoint
+                                ? sparklineArea.tracePoints[sparklineArea.tracePoints.length - 1]
+                                : Qt.point(0, 0)
+
+                            visible: hasPoint
+                            width: 5
+                            height: 5
+                            radius: 2.5
+                            x: lastPt.x - width / 2
+                            y: lastPt.y - height / 2
+                            color: Config.accentColor
+                        }
+
+                        // Single 1px baseline
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 1
+                            color: root.hairline
+                        }
+                    }
                 }
 
-                RowLayout {
-                    anchors.horizontalCenter: parent.horizontalCenter
+                // Per-Core CPU — TX-6 / Braun hairline stems
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: SystemMonitorService.cpuCoreUsages.length > 0
                     spacing: 4
 
                     Text {
                         textFormat: Text.PlainText
-                        text: "󰔏"
-                        font.family: Config.font
-                        font.pixelSize: 12
-                        color: root.tempColor(SystemMonitorService.cpuTemp)
-
-                        Behavior on color {
-                            ColorAnimation {
-                                duration: Config.animDuration
-                            }
-                        }
+                        text: SystemMonitorService.cpuCoreUsages.length + " cores"
+                        font.family: root.monoFont
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        color: Config.mutedColor
                     }
 
-                    Text {
-                        textFormat: Text.PlainText
-                        text: SystemMonitorService.cpuTemp + "°"
-                        font.family: Config.font
-                        font.pixelSize: 13
-                        font.bold: true
-                        color: root.tempColor(SystemMonitorService.cpuTemp)
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 34
 
-                        Behavior on color {
-                            ColorAnimation {
-                                duration: Config.animDuration
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.bottomMargin: 1
+                            spacing: 0
+
+                            Repeater {
+                                model: SystemMonitorService.cpuCoreUsages
+
+                                delegate: Item {
+                                    id: coreSlot
+                                    required property int index
+                                    required property int modelData
+
+                                    readonly property bool isHottest: index === root.hottestCoreIndex
+                                    readonly property real ratio: Math.max(0.0, Math.min(1.0, modelData / 100.0))
+
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+
+                                    Rectangle {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        anchors.bottom: parent.bottom
+                                        width: SystemMonitorService.cpuCoreUsages.length > 16 ? 2 : 3
+                                        height: Math.max(2, Math.round(parent.height * coreSlot.ratio))
+                                        radius: 1
+                                        color: {
+                                            if (coreSlot.isHottest)
+                                                return coreSlot.modelData >= 90 ? Config.errorColor : Config.accentColor;
+                                            return Qt.alpha(Config.textColor, 0.72);
+                                        }
+
+                                        Behavior on height {
+                                            NumberAnimation {
+                                                duration: Config.animDuration
+                                                easing.type: Easing.OutCubic
+                                            }
+                                        }
+                                        Behavior on color {
+                                            ColorAnimation { duration: Config.animDurationShort }
+                                        }
+                                    }
+                                }
                             }
+                        }
+
+                        // Single 1px baseline
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 1
+                            color: root.hairline
                         }
                     }
                 }
             }
-        }
 
-        // ==================== SINE WAVE SEPARATOR ====================
-        Shape {
-            id: sineWave
-            Layout.fillWidth: true
-            Layout.preferredHeight: 26
-            antialiasing: true
-            property real phase: 0
+            Hairline {}
 
-            function wave(amplitude, periods, speed, offset) {
-                const points = [];
-                if (width <= 0) return points;
-                for (let x = 0; x <= width; x += 2)
-                    points.push(Qt.point(x, height / 2 + amplitude * Math.sin((x / width) * periods * Math.PI + phase * speed + offset)));
-                return points;
+            // ---- MEMORY & STORAGE (PRECISION HAIRLINE RAILS) ----
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                // RAM
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 5
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: "RAM"
+                            font.family: root.monoFont
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            font.letterSpacing: 1.3
+                            color: Config.mutedColor
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            text: SystemMonitorService.ramUsed + " / " + SystemMonitorService.ramTotal + " GiB"
+                            font.family: root.monoFont
+                            font.pixelSize: 11
+                            color: Config.subtextColor
+                        }
+
+                        Text {
+                            Layout.preferredWidth: 36
+                            textFormat: Text.PlainText
+                            text: SystemMonitorService.ramUsage + "%"
+                            font.family: root.monoFont
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            color: root.metricValueColor(SystemMonitorService.ramUsage)
+                            horizontalAlignment: Text.AlignRight
+
+                            Behavior on color {
+                                ColorAnimation { duration: Config.animDuration }
+                            }
+                        }
+                    }
+
+                    PrecisionRail {
+                        value: SystemMonitorService.ramUsage
+                        accessibleLabel: "RAM usage, " + SystemMonitorService.ramUsage + " percent"
+                    }
+                }
+
+                // SWAP (shown only when swap is present)
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: SystemMonitorService.hasSwap
+                    spacing: 5
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: "SWAP"
+                            font.family: root.monoFont
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            font.letterSpacing: 1.3
+                            color: Config.mutedColor
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            text: SystemMonitorService.swapUsed + " / " + SystemMonitorService.swapTotal + " GiB"
+                            font.family: root.monoFont
+                            font.pixelSize: 11
+                            color: Config.subtextColor
+                        }
+
+                        Text {
+                            Layout.preferredWidth: 36
+                            textFormat: Text.PlainText
+                            text: SystemMonitorService.swapUsage + "%"
+                            font.family: root.monoFont
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            color: root.metricValueColor(SystemMonitorService.swapUsage)
+                            horizontalAlignment: Text.AlignRight
+
+                            Behavior on color {
+                                ColorAnimation { duration: Config.animDuration }
+                            }
+                        }
+                    }
+
+                    PrecisionRail {
+                        value: SystemMonitorService.swapUsage
+                        accessibleLabel: "Swap usage, " + SystemMonitorService.swapUsage + " percent"
+                    }
+                }
+
+                // DISK
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 5
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: "DISK"
+                            font.family: root.monoFont
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            font.letterSpacing: 1.3
+                            color: Config.mutedColor
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            text: SystemMonitorService.diskUsed + " / " + SystemMonitorService.diskTotal + " GiB"
+                            font.family: root.monoFont
+                            font.pixelSize: 11
+                            color: Config.subtextColor
+                        }
+
+                        Text {
+                            Layout.preferredWidth: 36
+                            textFormat: Text.PlainText
+                            text: SystemMonitorService.diskUsage + "%"
+                            font.family: root.monoFont
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            color: root.metricValueColor(SystemMonitorService.diskUsage)
+                            horizontalAlignment: Text.AlignRight
+
+                            Behavior on color {
+                                ColorAnimation { duration: Config.animDuration }
+                            }
+                        }
+                    }
+
+                    PrecisionRail {
+                        value: SystemMonitorService.diskUsage
+                        accessibleLabel: "Disk usage, " + SystemMonitorService.diskUsage + " percent"
+                    }
+                }
             }
 
-            Timer {
-                running: root.visible
-                repeat: true
-                interval: 80
-                onTriggered: sineWave.phase += 0.03
+            // ---- GPU SECTION ----
+            Hairline {
+                visible: root.hasGpu
             }
 
-            ShapePath {
-                strokeColor: Qt.alpha(root.accentBlue, 0.12)
-                strokeWidth: 1
-                fillColor: "transparent"
-                capStyle: ShapePath.FlatCap
-                PathPolyline { path: sineWave.wave(5, 4, 1, 0) }
-            }
-            ShapePath {
-                strokeColor: Qt.alpha(root.accentBlue, 0.06)
-                strokeWidth: 1
-                fillColor: "transparent"
-                capStyle: ShapePath.FlatCap
-                PathPolyline { path: sineWave.wave(3.5, 3, 0.6, 1.2) }
-            }
-        }
-
-        // ==================== COMPACT METRICS ====================
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 10
-
-            // GPU row (with toggle)
-            RowLayout {
+            ColumnLayout {
                 Layout.fillWidth: true
                 visible: root.hasGpu
-                spacing: 10
-                opacity: SystemMonitorService.gpuMonitorEnabled ? 1.0 : 0.35
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: Config.animDuration
-                    }
-                }
-
-                Text {
-                    textFormat: Text.PlainText
-                    text: "GPU"
-                    font.family: Config.font
-                    font.pixelSize: 12
-                    font.bold: true
-                    font.letterSpacing: 1.5
-                    color: Config.mutedColor
-                    Layout.preferredWidth: 40
-                }
-
-                Text {
-                    textFormat: Text.PlainText
-                    text: SystemMonitorService.gpuType.toUpperCase()
-                    font.family: Config.font
-                    font.pixelSize: 12
-                    color: Config.subtextColor
-                    opacity: 0.5
-                    Layout.preferredWidth: 55
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 4
-
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: 2
-                        color: Config.surface2Color
-                    }
-
-                    Rectangle {
-                        width: SystemMonitorService.gpuUsageKnown ? parent.width * (SystemMonitorService.gpuUsage / 100) : 0
-                        height: parent.height
-                        radius: 2
-                        color: root.usageColor(SystemMonitorService.gpuUsage)
-
-                        Behavior on width {
-                            NumberAnimation {
-                                duration: Config.animDuration
-                                easing.type: Easing.OutCubic
-                            }
-                        }
-
-                        Behavior on color {
-                            ColorAnimation {
-                                duration: Config.animDuration
-                            }
-                        }
-                    }
-                }
-
-                Text {
-                    textFormat: Text.PlainText
-                    text: SystemMonitorService.gpuUsageKnown ? SystemMonitorService.gpuUsage + "%" : "—"
-                    font.family: Config.font
-                    font.pixelSize: 13
-                    font.bold: true
-                    color: Config.subtextColor
-                    horizontalAlignment: Text.AlignRight
-                    Layout.preferredWidth: 36
-                }
-
-                // GPU temp
-                Text {
-                    textFormat: Text.PlainText
-                    text: SystemMonitorService.gpuTempKnown ? SystemMonitorService.gpuTemp + "°" : "—"
-                    font.family: Config.font
-                    font.pixelSize: 12
-                    color: SystemMonitorService.gpuTempKnown ? root.tempColor(SystemMonitorService.gpuTemp) : Config.subtextColor
-                    opacity: 0.7
-                    Layout.preferredWidth: 26
-
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: Config.animDuration
-                        }
-                    }
-                }
-
-                QsSwitch {
-                    scale: 0.8
-                    checked: SystemMonitorService.gpuMonitorEnabled
-                    onToggled: SystemMonitorService.toggleGpuMonitor()
-                }
-            }
-
-            // RAM
-            CompactMetric {
-                label: "RAM"
-                detail: SystemMonitorService.ramUsed + " / " + SystemMonitorService.ramTotal
-                usage: SystemMonitorService.ramUsage
-                barColor: root.usageColor(SystemMonitorService.ramUsage)
-            }
-
-            // Disk
-            CompactMetric {
-                label: "DSK"
-                detail: SystemMonitorService.diskUsed + " / " + SystemMonitorService.diskTotal
-                usage: SystemMonitorService.diskUsage
-                barColor: root.usageColor(SystemMonitorService.diskUsage)
-            }
-        }
-
-        // ==================== NETWORK ====================
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 10
-
-            // Download
-            Item {
-                Layout.fillWidth: true
-                implicitHeight: 38
-                
-                // Dotted border
-                DottedBorder {
-                    anchors.fill: parent
-                    radius: Config.radius
-                    strokeColor: Qt.alpha("#f5f5f0", 0.8)
-                }
-                
-
+                spacing: 6
 
                 RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        opacity: SystemMonitorService.gpuMonitorEnabled ? 1.0 : 0.6
+
+                        Behavior on opacity {
+                            NumberAnimation { duration: Config.animDuration }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: "GPU"
+                            font.family: root.monoFont
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            font.letterSpacing: 1.3
+                            color: Config.mutedColor
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            text: (SystemMonitorService.gpuMonitorEnabled && SystemMonitorService.gpuTempKnown)
+                                ? SystemMonitorService.gpuTemp + "°C" : "—"
+                            font.family: root.monoFont
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            color: (SystemMonitorService.gpuMonitorEnabled && SystemMonitorService.gpuTempKnown)
+                                ? root.tempColor(SystemMonitorService.gpuTemp) : Config.mutedColor
+
+                            Behavior on color {
+                                ColorAnimation { duration: Config.animDuration }
+                            }
+                        }
+
+                        Text {
+                            Layout.preferredWidth: 34
+                            textFormat: Text.PlainText
+                            text: (SystemMonitorService.gpuMonitorEnabled && SystemMonitorService.gpuUsageKnown)
+                                ? SystemMonitorService.gpuUsage + "%" : "—"
+                            font.family: root.monoFont
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            color: (SystemMonitorService.gpuMonitorEnabled && SystemMonitorService.gpuUsageKnown)
+                                ? root.metricValueColor(SystemMonitorService.gpuUsage) : Config.mutedColor
+                            horizontalAlignment: Text.AlignRight
+
+                            Behavior on color {
+                                ColorAnimation { duration: Config.animDuration }
+                            }
+                        }
+                    }
+
+                    QsSwitch {
+                        scale: 0.78
+                        checked: SystemMonitorService.gpuMonitorEnabled
+                        onToggled: SystemMonitorService.toggleGpuMonitor()
+                    }
+                }
+
+                PrecisionRail {
+                    visible: SystemMonitorService.gpuMonitorEnabled
+                    value: SystemMonitorService.gpuUsageKnown ? SystemMonitorService.gpuUsage : 0
+                    accessibleLabel: "GPU usage, " + SystemMonitorService.gpuUsage + " percent"
+                }
+            }
+
+            Hairline {}
+
+            // ---- NETWORK STRIP ----
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 14
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
                     spacing: 6
 
                     Text {
                         textFormat: Text.PlainText
                         text: "↓"
-                        font.family: Config.font
-                        font.pixelSize: 15
-                        font.bold: true
-                        color: root.okColor
+                        font.family: root.monoFont
+                        font.pixelSize: 12
+                        font.weight: Font.Bold
+                        color: Config.successColor
                     }
 
                     Text {
+                        Layout.fillWidth: true
                         textFormat: Text.PlainText
                         text: SystemMonitorService.networkDown
-                        font.family: Config.font
-                        font.pixelSize: 13
-                        font.bold: true
+                        font.family: root.monoFont
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
                         color: Config.textColor
-                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignRight
+                        elide: Text.ElideRight
                     }
                 }
-            }
 
-            // Upload
-            Item {
-                Layout.fillWidth: true
-                implicitHeight: 38
-                
-                // Dotted border
-                DottedBorder {
-                    anchors.fill: parent
-                    radius: Config.radius
-                    strokeColor: Qt.alpha("#f5f5f0", 0.8)
+                Rectangle {
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 16
+                    Layout.alignment: Qt.AlignVCenter
+                    color: root.hairline
                 }
-                
-
 
                 RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
                     spacing: 6
 
                     Text {
                         textFormat: Text.PlainText
                         text: "↑"
-                        font.family: Config.font
-                        font.pixelSize: 15
-                        font.bold: true
-                        color: root.warnColor
+                        font.family: root.monoFont
+                        font.pixelSize: 12
+                        font.weight: Font.Bold
+                        color: Config.accentColor
                     }
 
                     Text {
+                        Layout.fillWidth: true
                         textFormat: Text.PlainText
                         text: SystemMonitorService.networkUp
-                        font.family: Config.font
-                        font.pixelSize: 13
-                        font.bold: true
+                        font.family: root.monoFont
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
                         color: Config.textColor
-                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignRight
+                        elide: Text.ElideRight
                     }
                 }
             }
         }
 
-        // ==================== THIN RULE ====================
-        Shape {
-            id: thinRule
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            ShapePath {
-                strokeColor: Qt.alpha(Config.textColor, 0.15)
-                strokeWidth: 1
-                strokeStyle: ShapePath.DashLine
-                capStyle: ShapePath.FlatCap
-                dashPattern: [2, 4]
-                fillColor: "transparent"
-                startX: 0; startY: 0
-                PathLine { x: thinRule.width; y: 0 }
-            }
-        }
-
-        // ==================== POWER PROFILE ====================
+        // ==================== PROCESSES VIEW ====================
         ColumnLayout {
             Layout.fillWidth: true
+            visible: root.activeTab === "procs"
             spacing: 10
 
+            // Sort bar
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: 8
 
                 Text {
-                    textFormat: Text.PlainText
-                    text: "POWER"
-                    font.family: Config.font
-                    font.pixelSize: 12
-                    font.bold: true
-                    font.letterSpacing: 2
-                    color: Config.mutedColor
-                    opacity: 0.5
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: "TOP PROCESSES"
+                    font.family: root.monoFont
+                    font.pixelSize: 11
+                    font.weight: Font.Bold
+                    font.letterSpacing: 1.3
+                    color: Config.mutedColor
                 }
 
+                Rectangle {
+                    Layout.preferredHeight: 24
+                    Layout.preferredWidth: sortRow.implicitWidth
+                    radius: 4
+                    color: "transparent"
+                    border.width: 1
+                    border.color: root.hairlineStrong
+                    clip: true
 
+                    RowLayout {
+                        id: sortRow
+                        anchors.fill: parent
+                        spacing: 0
 
-                Text {
-                    textFormat: Text.PlainText
-                    text: root.profileLabel(PowerProfiles.profile)
-                    font.family: Config.font
-                    font.pixelSize: 12
-                    font.bold: true
-                    color: root.profileColor(PowerProfiles.profile)
+                        FlatToggleButton {
+                            label: "CPU"
+                            selected: SystemMonitorService.processSortBy === "cpu"
+                            compact: true
+                            onActivated: SystemMonitorService.setProcessSort("cpu")
+                        }
 
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: Config.animDuration
+                        Rectangle {
+                            Layout.preferredWidth: 1
+                            Layout.fillHeight: true
+                            color: root.hairline
+                        }
+
+                        FlatToggleButton {
+                            label: "MEM"
+                            selected: SystemMonitorService.processSortBy === "mem"
+                            compact: true
+                            onActivated: SystemMonitorService.setProcessSort("mem")
                         }
                     }
                 }
             }
 
-            Item {
-                id: powerSegment
+            // Box-free Swiss table
+            ColumnLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 48
-                
-                DottedBorder {
-                    anchors.fill: parent
-                    radius: Config.radiusLarge
-                    strokeColor: Qt.alpha("#f5f5f0", 0.8)
-                }
+                spacing: 0
 
-                readonly property real slotWidth: (width - 8) / 3
-
-                // Glow behind selection
-                Rectangle {
-                    x: powerPill.x - 3
-                    y: powerPill.y - 3
-                    width: powerPill.width + 6
-                    height: powerPill.height + 6
-                    radius: Config.radius + 2
-                    color: Qt.alpha(root.profileColor(root.profileForIndex(root.selectedPowerIndex)), 0.06)
-
-
-
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: Config.animDuration
-                        }
-                    }
-                }
-
-                // Selection pill (Scanner Bracket)
-                Item {
-                    id: powerPill
-                    y: 4
-                    x: 4 + (root.selectedPowerIndex * powerSegment.slotWidth)
-                    width: powerSegment.slotWidth
-                    height: powerSegment.height - 8
-
-
-                    
-                    Shape {
-                        id: powerBracket
-                        anchors.fill: parent
-                        antialiasing: true
-                        property color bracketColor: root.profileColor(root.profileForIndex(root.selectedPowerIndex))
-                        Behavior on bracketColor { ColorAnimation { duration: Config.animDuration } }
-                        ShapePath {
-                            strokeColor: powerBracket.bracketColor
-                            strokeWidth: 2
-                            capStyle: ShapePath.FlatCap
-                            fillColor: "transparent"
-                            startX: 10; startY: 0
-                            PathLine { x: Config.radius; y: 0 }
-                            PathArc { x: 0; y: Config.radius; radiusX: Config.radius; radiusY: Config.radius; direction: PathArc.Counterclockwise }
-                            PathLine { x: 0; y: 10 }
-                            PathMove { x: 0; y: powerBracket.height - 10 }
-                            PathLine { x: 0; y: powerBracket.height - Config.radius }
-                            PathArc { x: Config.radius; y: powerBracket.height; radiusX: Config.radius; radiusY: Config.radius; direction: PathArc.Counterclockwise }
-                            PathLine { x: 10; y: powerBracket.height }
-                            PathMove { x: powerBracket.width - 10; y: 0 }
-                            PathLine { x: powerBracket.width - Config.radius; y: 0 }
-                            PathArc { x: powerBracket.width; y: Config.radius; radiusX: Config.radius; radiusY: Config.radius }
-                            PathLine { x: powerBracket.width; y: 10 }
-                            PathMove { x: powerBracket.width; y: powerBracket.height - 10 }
-                            PathLine { x: powerBracket.width; y: powerBracket.height - Config.radius }
-                            PathArc { x: powerBracket.width - Config.radius; y: powerBracket.height; radiusX: Config.radius; radiusY: Config.radius }
-                            PathLine { x: powerBracket.width - 10; y: powerBracket.height }
-                        }
-                    }
-                }
-
+                // Header row
                 RowLayout {
-                    anchors.fill: parent
-                    anchors.margins: 4
-                    spacing: 0
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 6
+                    spacing: 8
 
-                    Repeater {
-                        model: 3
+                    Text {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: "Process"
+                        font.family: root.monoFont
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        color: Config.mutedColor
+                    }
 
-                        delegate: Item {
-                            id: profileItem
-                            required property int index
+                    Text {
+                        Layout.preferredWidth: 50
+                        textFormat: Text.PlainText
+                        text: "PID"
+                        font.family: root.monoFont
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        color: Config.mutedColor
+                        horizontalAlignment: Text.AlignRight
+                    }
 
-                            readonly property int profile: root.profileForIndex(index)
-                            readonly property bool selected: root.selectedPowerIndex === index
-                            readonly property bool disabled: index === 2 && !PowerProfiles.hasPerformanceProfile
-                            readonly property bool hovered: profileMouse.containsMouse
+                    Text {
+                        Layout.preferredWidth: 52
+                        textFormat: Text.PlainText
+                        text: "CPU"
+                        font.family: root.monoFont
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        color: SystemMonitorService.processSortBy === "cpu"
+                            ? Config.accentColor : Config.mutedColor
+                        horizontalAlignment: Text.AlignRight
+                    }
 
+                    Text {
+                        Layout.preferredWidth: 72
+                        textFormat: Text.PlainText
+                        text: "MEM"
+                        font.family: root.monoFont
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        color: SystemMonitorService.processSortBy === "mem"
+                            ? Config.accentColor : Config.mutedColor
+                        horizontalAlignment: Text.AlignRight
+                    }
+                }
+
+                // 1px hairline header rule
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: root.hairlineStrong
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 16
+                    Layout.bottomMargin: 12
+                    visible: SystemMonitorService.topProcesses.length === 0
+                    textFormat: Text.PlainText
+                    text: "Sampling..."
+                    font.family: root.monoFont
+                    font.pixelSize: 11
+                    font.weight: Font.Medium
+                    color: Config.mutedColor
+                    horizontalAlignment: Text.AlignHCenter
+                }
+
+                Repeater {
+                    model: SystemMonitorService.topProcesses
+
+                    delegate: ColumnLayout {
+                        id: procRow
+                        required property var modelData
+                        required property int index
+
+                        readonly property bool sortByMem: SystemMonitorService.processSortBy === "mem"
+
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.fillHeight: true
+                            Layout.topMargin: 8
+                            Layout.bottomMargin: 8
+                            spacing: 8
 
-                            scale: {
-                                if (profileMouse.pressed && !profileItem.disabled)
-                                    return 0.94;
-                                if (profileItem.hovered && !profileItem.disabled)
-                                    return 1.04;
-                                return 1.0;
+                            Text {
+                                Layout.fillWidth: true
+                                textFormat: Text.PlainText
+                                text: procRow.modelData.name
+                                font.family: Config.font
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                color: Config.textColor
+                                elide: Text.ElideRight
                             }
 
-                            Behavior on scale {
-                                NumberAnimation {
-                                    duration: 150
-                                    easing.type: Easing.OutCubic
-                                }
+                            Text {
+                                Layout.preferredWidth: 50
+                                textFormat: Text.PlainText
+                                text: procRow.modelData.pid
+                                font.family: root.monoFont
+                                font.pixelSize: 11
+                                font.weight: Font.Medium
+                                color: Config.mutedColor
+                                horizontalAlignment: Text.AlignRight
                             }
 
-                            RowLayout {
-                                anchors.centerIn: parent
-                                spacing: 5
-
-                                Text {
-                                    textFormat: Text.PlainText
-                                    text: root.profileIcon(profileItem.profile)
-                                    font.family: Config.font
-                                    font.pixelSize: Config.fontSizeNormal
-                                    color: {
-                                        if (profileItem.disabled)
-                                            return Qt.alpha(Config.subtextColor, 0.3);
-                                        if (profileItem.selected)
-                                            return root.profileColor(profileItem.profile);
-                                        if (profileItem.hovered)
-                                            return Config.textColor;
-                                        return Config.subtextColor;
-                                    }
-
-                                    Behavior on color {
-                                        ColorAnimation {
-                                            duration: 150
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    textFormat: Text.PlainText
-                                    text: root.profileLabel(profileItem.profile)
-                                    font.family: Config.font
-                                    font.pixelSize: 13
-                                    font.bold: profileItem.selected
-                                    color: {
-                                        if (profileItem.disabled)
-                                            return Qt.alpha(Config.subtextColor, 0.3);
-                                        if (profileItem.selected)
-                                            return root.profileColor(profileItem.profile);
-                                        if (profileItem.hovered)
-                                            return Config.textColor;
-                                        return Config.subtextColor;
-                                    }
-
-                                    Behavior on color {
-                                        ColorAnimation {
-                                            duration: 150
-                                        }
-                                    }
-                                }
+                            Text {
+                                Layout.preferredWidth: 52
+                                textFormat: Text.PlainText
+                                text: procRow.modelData.cpu.toFixed(1) + "%"
+                                font.family: root.monoFont
+                                font.pixelSize: 12
+                                font.weight: !procRow.sortByMem ? Font.DemiBold : Font.Medium
+                                color: !procRow.sortByMem
+                                    ? root.metricValueColor(Math.round(procRow.modelData.cpu))
+                                    : Config.subtextColor
+                                horizontalAlignment: Text.AlignRight
                             }
 
-                            MouseArea {
-                                id: profileMouse
-                                anchors.fill: parent
-                                enabled: !profileItem.disabled
-                                hoverEnabled: true
-                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                onClicked: PowerProfiles.profile = profileItem.profile
+                            Text {
+                                Layout.preferredWidth: 72
+                                textFormat: Text.PlainText
+                                text: procRow.modelData.memLabel
+                                font.family: root.monoFont
+                                font.pixelSize: 12
+                                font.weight: procRow.sortByMem ? Font.DemiBold : Font.Medium
+                                color: procRow.sortByMem
+                                    ? Config.accentColor
+                                    : Config.textColor
+                                horizontalAlignment: Text.AlignRight
                             }
+                        }
+
+                        // Subtle 1px row divider
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 1
+                            visible: procRow.index < SystemMonitorService.topProcesses.length - 1
+                            color: root.rowDivider
                         }
                     }
                 }
@@ -800,83 +989,149 @@ QsPopupWindow {
         }
     }
 
-    // ====================================================================
-    // COMPACT METRIC ROW COMPONENT
-    // ====================================================================
-    component CompactMetric: RowLayout {
-        id: metric
+    // ========================================================================
+    // 1PX HORIZONTAL HAIRLINE RULE
+    // ========================================================================
+    component Hairline: Rectangle {
+        Layout.fillWidth: true
+        Layout.preferredHeight: 1
+        color: root.hairline
+    }
 
-        required property string label
-        required property string detail
-        required property int usage
-        required property color barColor
+    // ========================================================================
+    // PRECISION HAIRLINE RAIL (BRAUN / DIETER RAMS)
+    // ========================================================================
+    component PrecisionRail: Item {
+        id: rail
+
+        required property int value
+        property string accessibleLabel: ""
+
+        readonly property real fillRatio: Math.max(0.0, Math.min(1.0, value / 100.0))
+        readonly property color fillColor: root.railColor(value)
 
         Layout.fillWidth: true
-        spacing: 10
+        Layout.preferredHeight: 14
 
-        property real animatedUsage: 0
-        Behavior on animatedUsage {
-            NumberAnimation {
-                duration: Config.animDuration
-                easing.type: Easing.OutCubic
-            }
-        }
-        onUsageChanged: animatedUsage = usage
+        Accessible.role: Accessible.ProgressBar
+        Accessible.name: rail.accessibleLabel
 
-        Text {
-            textFormat: Text.PlainText
-            text: metric.label
-            font.family: Config.font
-            font.pixelSize: 12
-            font.bold: true
-            font.letterSpacing: 1.5
-            color: Config.mutedColor
-            Layout.preferredWidth: 40
-        }
-
-        Text {
-            textFormat: Text.PlainText
-            text: metric.detail
-            font.family: Config.font
-            font.pixelSize: 12
-            color: Config.subtextColor
-            opacity: 0.5
-            Layout.preferredWidth: 80
-        }
-
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 4
+        // Razor-thin 3px track
+        Rectangle {
+            id: railTrack
+            anchors.left: parent.left
+            anchors.right: parent.right
+            y: 3
+            height: 3
+            radius: 1
+            color: Qt.alpha(Config.textColor, 0.12)
 
             Rectangle {
-                anchors.fill: parent
-                radius: 2
-                color: Config.surface2Color
-            }
-
-            Rectangle {
-                width: parent.width * (metric.animatedUsage / 100)
+                id: railFill
+                width: railTrack.width * rail.fillRatio
                 height: parent.height
-                radius: 2
-                color: metric.barColor
+                radius: 1
+                color: rail.fillColor
 
-                Behavior on color {
-                    ColorAnimation {
+                Behavior on width {
+                    NumberAnimation {
                         duration: Config.animDuration
+                        easing.type: Easing.OutCubic
                     }
+                }
+                Behavior on color {
+                    ColorAnimation { duration: Config.animDuration }
                 }
             }
         }
 
+        // Crisp 9px tall 1.5px wide vertical needle cap at live fill endpoint
+        Rectangle {
+            width: 1.5
+            height: 9
+            radius: 0.75
+            x: Math.max(0, Math.min(railTrack.width - width, railFill.width - width / 2))
+            y: railTrack.y - 3
+            color: rail.value >= 75 ? rail.fillColor : Config.textColor
+
+            Behavior on color {
+                ColorAnimation { duration: Config.animDuration }
+            }
+        }
+
+        // Subtle 2px hairline ruler ticks at 25% / 50% / 75%
+        Repeater {
+            model: [0.25, 0.5, 0.75]
+
+            delegate: Rectangle {
+                required property real modelData
+                width: 1
+                height: 2
+                x: Math.round(railTrack.width * modelData)
+                y: railTrack.y + railTrack.height + 3
+                color: Qt.alpha(Config.textColor, 0.18)
+            }
+        }
+    }
+
+    // ========================================================================
+    // FLAT HAIRLINE SEGMENTED TOGGLE BUTTON
+    // ========================================================================
+    component FlatToggleButton: Rectangle {
+        id: btn
+
+        required property string label
+        required property bool selected
+        property bool compact: false
+        signal activated()
+
+        readonly property bool hovered: btnMouse.containsMouse
+
+        Layout.fillHeight: true
+        implicitWidth: btnLabel.implicitWidth + (compact ? 16 : 20)
+
+        color: {
+            if (selected)
+                return Config.activeIndicatorBg;
+            if (hovered)
+                return Qt.alpha(Config.textColor, 0.08);
+            return "transparent";
+        }
+
+        Behavior on color {
+            ColorAnimation { duration: Config.animDurationShort }
+        }
+
+        Accessible.role: Accessible.Button
+        Accessible.name: btn.label
+
         Text {
+            id: btnLabel
+            anchors.centerIn: parent
             textFormat: Text.PlainText
-            text: metric.usage + "%"
-            font.family: Config.font
-            font.pixelSize: 13
-            font.bold: true
-            color: Config.subtextColor
-            horizontalAlignment: Text.AlignRight
-            Layout.preferredWidth: 36
+            text: btn.label
+            font.family: btn.compact ? root.monoFont : Config.font
+            font.pixelSize: 11
+            font.weight: btn.selected ? Font.DemiBold : Font.Medium
+            color: {
+                if (btn.selected)
+                    return Config.activeIndicatorFg;
+                if (btn.hovered)
+                    return Config.textColor;
+                return Config.mutedColor;
+            }
+
+            Behavior on color {
+                ColorAnimation { duration: Config.animDurationShort }
+            }
+        }
+
+        MouseArea {
+            id: btnMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: btn.activated()
         }
     }
 }

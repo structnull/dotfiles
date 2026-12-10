@@ -34,7 +34,11 @@ Singleton {
     readonly property color warningColor: "#ffcc66"
     readonly property color errorColor: ThemeService.colors.error || "#ff5f57"
 
-    readonly property color mutedColor: ThemeService.colors.outline || "#9aa8bc"
+    readonly property color mutedColor: ThemeService.colors.onSurfaceVariant || "#c2c6d2"
+    // Soft Matugen-tinted monochrome surface for inverted active indicators & lifted rows
+    readonly property color activeIndicatorBg: Qt.tint(textColor, Qt.alpha(accentColor, 0.28))
+    readonly property color activeIndicatorFg: backgroundColor
+    readonly property color activeRowTint: Qt.alpha(activeIndicatorBg, 0.14)
     readonly property color greyBlueColor: ThemeService.colors.surfaceContainerLow || "#243141"
     readonly property color blueDarkColor: ThemeService.colors.surfaceDim || "#0d141d"
 

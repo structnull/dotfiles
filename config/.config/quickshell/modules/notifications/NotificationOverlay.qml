@@ -51,7 +51,10 @@ Scope {
                 anchors.fill: parent
 
                 // Uses the list of active popups
-                model: ScriptModel { values: Array.from(NotificationService.popups) }
+                model: ScriptModel {
+                    comparisonMode: ObjectComparison.Identity
+                    values: Array.from(NotificationService.popups)
+                }
 
                 spacing: 0
                 interactive: false

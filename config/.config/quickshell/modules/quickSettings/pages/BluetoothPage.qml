@@ -60,18 +60,18 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Config.surface1Color
+            color: Qt.alpha(Config.textColor, 0.10)
         }
 
         // Device List
         ListView {
             id: deviceList
             clip: true
-            spacing: 8
+            spacing: 2
 
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.margins: 10
+            Layout.margins: 0
 
             model: ScriptModel { values: BluetoothService.isPowered ? BluetoothService.devicesList : [] }
 
@@ -144,31 +144,23 @@ Item {
             // Empty state
             Column {
                 anchors.centerIn: parent
-                spacing: 12
+                spacing: 6
                 visible: !BluetoothService.isPowered || (deviceList.count === 0)
 
-                Rectangle {
+                Text {
+                    textFormat: Text.PlainText
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: 64
-                    height: 64
-                    radius: 32
-                    color: Config.surface1Color
-
-                    Text {
-                        textFormat: Text.PlainText
-                        anchors.centerIn: parent
-                        text: {
-                            if (!BluetoothService.isPowered)
-                                return "󰂲";
-                            if (BluetoothService.isDiscovering)
-                                return "󰂱";
-                            return "󰂳";
-                        }
-                        font.family: Config.font
-                        font.pixelSize: Config.fontSizeIconLarge
-                        color: Config.subtextColor
-                        opacity: 0.5
+                    text: {
+                        if (!BluetoothService.isPowered)
+                            return "󰂲";
+                        if (BluetoothService.isDiscovering)
+                            return "󰂱";
+                        return "󰂳";
                     }
+                    font.family: Config.font
+                    font.pixelSize: 22
+                    color: Config.mutedColor
+                    opacity: 0.7
                 }
 
                 Text {
@@ -176,15 +168,16 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: {
                         if (!BluetoothService.isPowered)
-                            return "Bluetooth Off";
+                            return "BLUETOOTH OFF";
                         if (BluetoothService.isDiscovering)
-                            return "Searching...";
-                        return "No devices found";
+                            return "SEARCHING...";
+                        return "NO DEVICES FOUND";
                     }
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeNormal
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.pixelSize: 11
+                    font.bold: true
+                    font.letterSpacing: 1.2
                     color: Config.subtextColor
-                    opacity: 0.7
                 }
 
                 Text {
@@ -197,10 +190,9 @@ Item {
                             return "Looking for devices";
                         return "Make sure devices are discoverable";
                     }
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeSmall
-                    color: Config.subtextColor
-                    opacity: 0.5
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.pixelSize: 10
+                    color: Config.mutedColor
                 }
             }
         }

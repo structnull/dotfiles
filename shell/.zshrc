@@ -216,7 +216,7 @@ export EDITOR="nvim"
 export VISUAL="nvim"
 export READER="zathura"
 export TERMINAL="kitty"
-export BROWSER="brave"
+export BROWSER="helium-browser"
 export TRUEBROWSER="brave"
 export VIDEO="mpv"
 export IMAGE="imv"
@@ -292,3 +292,5 @@ else
   PROMPT='%F{yellow}%n%f%F{magenta}@%f%F{blue}%m%f %~ %F{green}❯%f '
 fi
 
+
+export PATH=$PATH:/home/adharsh/.spicetify

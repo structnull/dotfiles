@@ -17,37 +17,14 @@ QsPopupWindow {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 12
+        spacing: 10
 
         // ========== HEADER ==========
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: 8
 
-            // Decorative icon
-            Rectangle {
-                Layout.preferredWidth: 36
-                Layout.preferredHeight: 36
-                radius: Config.radius
-                color: NotificationService.dndEnabled ? Qt.alpha(Config.warningColor, 0.2) : Qt.alpha(Config.accentColor, 0.15)
-
-                Behavior on color {
-                    ColorAnimation {
-                        duration: Config.animDuration
-                    }
-                }
-
-                Text {
-                    textFormat: Text.PlainText
-                    anchors.centerIn: parent
-                    text: NotificationService.dndEnabled ? "󰂛" : "󰂚"
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeLarge
-                    color: NotificationService.dndEnabled ? Config.warningColor : Config.accentColor
-                }
-            }
-
-            // Title and counter
+            // Title and mono subtitle
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
@@ -56,50 +33,118 @@ QsPopupWindow {
                     textFormat: Text.PlainText
                     text: "Notifications"
                     font.family: Config.font
-                    font.bold: true
-                    font.pixelSize: Config.fontSizeLarge
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
                     color: Config.textColor
                 }
 
                 Text {
                     textFormat: Text.PlainText
                     visible: NotificationService.count > 0 || NotificationService.dndEnabled
-                    text: {
-                        if (NotificationService.dndEnabled)
-                            return "Do not disturb active";
-                        return NotificationService.count + (NotificationService.count === 1 ? " notification" : " notifications");
-                    }
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeSmall
-                    color: NotificationService.dndEnabled ? Config.warningColor : Config.subtextColor
+                    text: NotificationService.dndEnabled ? "DND ACTIVE" : (NotificationService.count + " UNREAD")
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.pixelSize: 11
+                    font.weight: Font.Medium
+                    font.letterSpacing: 0.6
+                    color: NotificationService.dndEnabled ? Config.textColor : Config.mutedColor
                 }
             }
 
-            // Spacer
-            Item {
-                Layout.fillWidth: true
-            }
+            // DND Toggle Button (OP-XY inverted polarity)
+            Rectangle {
+                Layout.preferredHeight: 28
+                Layout.preferredWidth: dndContent.implicitWidth + 16
+                radius: 4
+                color: NotificationService.dndEnabled
+                    ? Config.activeIndicatorBg
+                    : (dndMouse.containsMouse ? Qt.alpha(Config.textColor, 0.08) : "transparent")
+                border.width: 1
+                border.color: NotificationService.dndEnabled
+                    ? Config.activeIndicatorBg
+                    : Qt.alpha(Config.textColor, 0.12)
 
-            // DND Toggle Button
-            ActionButton {
-                size: 32
-                icon: NotificationService.dndEnabled ? "󰂛" : "󰂚"
-                iconSize: 14
-                text: "DND"
-                baseColor: NotificationService.dndEnabled ? Config.warningColor : Config.surface1Color
-                hoverColor: NotificationService.dndEnabled ? Config.warningColor : Config.surface2Color
-                textColor: NotificationService.dndEnabled ? Config.textReverseColor : Config.subtextColor
-                hoverTextColor: NotificationService.dndEnabled ? Config.textReverseColor : Config.subtextColor
-                onClicked: NotificationService.toggleDnd()
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Config.animDurationShort
+                    }
+                }
+
+                Behavior on border.color {
+                    ColorAnimation {
+                        duration: Config.animDurationShort
+                    }
+                }
+
+                Row {
+                    id: dndContent
+                    anchors.centerIn: parent
+                    spacing: 5
+
+                    Text {
+                        textFormat: Text.PlainText
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: NotificationService.dndEnabled ? "󰂛" : "󰂚"
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 12
+                        color: NotificationService.dndEnabled ? Config.activeIndicatorFg : Config.subtextColor
+                    }
+
+                    Text {
+                        textFormat: Text.PlainText
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "DND"
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.6
+                        color: NotificationService.dndEnabled ? Config.activeIndicatorFg : Config.textColor
+                    }
+                }
+
+                MouseArea {
+                    id: dndMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: NotificationService.toggleDnd()
+                }
             }
 
             // Clear All Button
-            ClearButton {
+            Rectangle {
                 visible: NotificationService.count > 0
-                icon: "󰆴"
-                text: "Clear"
+                Layout.preferredHeight: 28
+                Layout.preferredWidth: clearLabel.implicitWidth + 16
+                radius: 4
+                color: clearMouse.containsMouse ? Qt.alpha(Config.textColor, 0.08) : "transparent"
+                border.width: 1
+                border.color: Qt.alpha(Config.textColor, 0.12)
 
-                onClicked: NotificationService.clearAll()
+                Behavior on color {
+                    ColorAnimation {
+                        duration: Config.animDurationShort
+                    }
+                }
+
+                Text {
+                    id: clearLabel
+                    textFormat: Text.PlainText
+                    anchors.centerIn: parent
+                    text: "Clear"
+                    font.family: "JetBrainsMono Nerd Font"
+                    font.pixelSize: 11
+                    font.weight: Font.Medium
+                    font.letterSpacing: 0.4
+                    color: clearMouse.containsMouse ? Config.textColor : Config.subtextColor
+                }
+
+                MouseArea {
+                    id: clearMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: NotificationService.clearAll()
+                }
             }
         }
 
@@ -107,7 +152,7 @@ QsPopupWindow {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
-            color: Config.surface1Color
+            color: Qt.alpha(Config.textColor, 0.10)
         }
 
         // ========== NOTIFICATION LIST ==========
@@ -119,10 +164,13 @@ QsPopupWindow {
                 id: listView
                 anchors.fill: parent
                 clip: true
-                spacing: 10
+                spacing: 2
                 visible: NotificationService.count > 0
 
-                model: ScriptModel { values: Array.from(NotificationService.notifications) }
+                model: ScriptModel {
+                    comparisonMode: ObjectComparison.Identity
+                    values: Array.from(NotificationService.notifications)
+                }
 
                 add: Transition {
                     NumberAnimation {
@@ -165,67 +213,35 @@ QsPopupWindow {
                 }
 
                 ScrollBar.vertical: ScrollBar {
+                    id: scrollBar
                     active: listView.moving || listView.contentHeight > listView.height
                     policy: ScrollBar.AsNeeded
 
                     contentItem: Rectangle {
-                        implicitWidth: 4
+                        implicitWidth: 3
                         implicitHeight: 100
-                        radius: 2
-                        color: Config.surface2Color
-                        opacity: parent.active ? 0.8 : 0
+                        radius: 1.5
+                        color: Qt.alpha(Config.textColor, 0.22)
+                        opacity: scrollBar.active ? 1.0 : 0.0
                     }
 
                     background: Rectangle {
-                        implicitWidth: 4
+                        implicitWidth: 3
                         color: "transparent"
                     }
                 }
             }
 
-            // Empty state
-            Column {
+            // Quiet empty state
+            Text {
                 anchors.centerIn: parent
-                spacing: 12
                 visible: NotificationService.count === 0
-
-                Rectangle {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: 64
-                    height: 64
-                    radius: 32
-                    color: NotificationService.dndEnabled ? Qt.alpha(Config.warningColor, 0.2) : Config.surface1Color
-
-                    Text {
-                        textFormat: Text.PlainText
-                        anchors.centerIn: parent
-                        text: NotificationService.dndEnabled ? "󰂛" : "󰂜"
-                        font.family: Config.font
-                        font.pixelSize: Config.fontSizeIconLarge
-                        color: NotificationService.dndEnabled ? Config.warningColor : Config.subtextColor
-                        opacity: NotificationService.dndEnabled ? 1.0 : 0.5
-                    }
-                }
-
-                Text {
-                    textFormat: Text.PlainText
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: NotificationService.dndEnabled ? "Do Not Disturb" : "No notifications"
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeNormal
-                    color: NotificationService.dndEnabled ? Config.warningColor : Config.subtextColor
-                    opacity: 0.7
-                }
-
-                Text {
-                    textFormat: Text.PlainText
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: NotificationService.dndEnabled ? "Notifications silenced" : "You're all caught up!"
-                    font.family: Config.font
-                    font.pixelSize: Config.fontSizeSmall
-                    color: Config.subtextColor
-                    opacity: 0.5
-                }
+                textFormat: Text.PlainText
+                text: "No notifications"
+                font.family: "JetBrainsMono Nerd Font"
+                font.pixelSize: 11
+                font.letterSpacing: 0.4
+                color: Config.mutedColor
             }
         }
     }

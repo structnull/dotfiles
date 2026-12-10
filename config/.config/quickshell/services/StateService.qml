@@ -19,16 +19,20 @@ Singleton {
     property int _revision: 0
     property int _writtenRevision: 0
     property var _pendingEdits: []
+    property string _lastSavedText: ""
     signal stateLoaded
 
     Component.onCompleted: loadState()
     Component.onDestruction: {
         // Flush the trailing debounce on reload/exit, after animations stop.
         if (_pendingEdits.length > 0) {
+            stateFile.blockLoading = true;
             stateFile.blockWrites = true;
             stateFile.reload();
             _acceptDiskState();
-            stateFile.setText(JSON.stringify(state, null, 2) + "\n");
+            const encoded = JSON.stringify(state, null, 2) + "\n";
+            _lastSavedText = encoded;
+            stateFile.setText(encoded);
         }
     }
 
@@ -40,7 +44,10 @@ Singleton {
         blockLoading: true
         printErrors: false
         // fileChanged does not update text(): reload before comparing.
-        onFileChanged: reloadDebounce.restart()
+        onFileChanged: {
+            if (!root._saving)
+                reloadDebounce.restart();
+        }
         onLoaded: {
             if (root._initialized && root._reloading) {
                 root._reloading = false;
@@ -104,6 +111,7 @@ Singleton {
             }
             root._saving = true;
             root._writtenRevision = root._revision;
+            root._lastSavedText = encoded;
             stateFile.setText(encoded);
         }
     }
@@ -155,7 +163,11 @@ Singleton {
 
     function _acceptDiskState() {
         try {
-            const parsed = _parse(stateFile.text());
+            const diskText = stateFile.text();
+            if (diskText === _lastSavedText)
+                return;
+            _lastSavedText = diskText;
+            const parsed = _parse(diskText);
             for (const edit of _pendingEdits)
                 _setPath(parsed, edit.path, edit.value);
             if (JSON.stringify(parsed) !== JSON.stringify(state)) {
@@ -173,12 +185,17 @@ Singleton {
             return;
         }
         try {
-            state = _parse(stateFile.text());
+            const initialText = stateFile.text();
+            state = _parse(initialText);
+            _lastSavedText = initialText;
         } catch (error) {
             try {
                 state = _parse(legacyFile.text());
-                if (!stateFile.loaded)
-                    stateFile.setText(JSON.stringify(state, null, 2) + "\n");
+                if (!stateFile.loaded) {
+                    const encoded = JSON.stringify(state, null, 2) + "\n";
+                    _lastSavedText = encoded;
+                    stateFile.setText(encoded);
+                }
             } catch (legacyError) {
                 try {
                     state = _parse(defaultsFile.text());
@@ -187,6 +204,7 @@ Singleton {
                 }
             }
         }
+        stateFile.blockLoading = false;
         isLoading = false;
         _initialized = true;
         stateLoaded();

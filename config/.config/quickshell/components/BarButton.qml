@@ -31,7 +31,7 @@ Rectangle {
             return "transparent";
         return Qt.rgba(1, 1, 1, active ? 0.14 : 0.09);
     }
-    border.width: highlighted ? 1 : 0
+    border.width: 1
     border.color: activeFocus ? Config.accentColor : highlighted ? Qt.rgba(1, 1, 1, 0.26) : "transparent"
 
     Behavior on color {
@@ -43,12 +43,6 @@ Rectangle {
     Behavior on border.color {
         ColorAnimation {
             duration: Config.animDuration
-        }
-    }
-
-    Behavior on border.width {
-        NumberAnimation {
-            duration: Config.animDurationShort
         }
     }
 

@@ -102,14 +102,11 @@ Singleton {
         }
     }
 
-    Component.onCompleted: _loadColors()
-
     // --- File Watcher ---
     FileView {
         id: colorFile
         path: root._colorsPath
         watchChanges: true
-        blockLoading: true
         printErrors: false
         onLoaded: root._parseColors()
 

@@ -33,11 +33,12 @@ Switch {
 
         // Sliding dot
         Rectangle {
-            x: root.checked ? (parent.width - width - 5) : 5
+            x: root.checked ? (parent.width - width - 5) : 3.5
             anchors.verticalCenter: parent.verticalCenter
-            width: root.checked ? 13 : 10
-            height: root.checked ? 13 : 10
+            width: 13
+            height: 13
             radius: width / 2
+            scale: root.checked ? 1.0 : (10 / 13)
 
             color: root.checked ? Config.accentColor : "transparent"
             border.width: root.checked ? 0 : 1.5
@@ -63,14 +64,7 @@ Switch {
                 }
             }
 
-            Behavior on width {
-                NumberAnimation {
-                    duration: Config.animDuration
-                    easing.type: Easing.OutCubic
-                }
-            }
-
-            Behavior on height {
+            Behavior on scale {
                 NumberAnimation {
                     duration: Config.animDuration
                     easing.type: Easing.OutCubic
