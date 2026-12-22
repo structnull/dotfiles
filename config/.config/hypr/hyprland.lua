@@ -131,7 +131,7 @@ hl.config({
 		rounding = 16,
 		rounding_power = 4,
 		dim_inactive = true,
-		dim_strength = 0.3,
+		dim_strength = 0.12,
 		dim_special = 0.6,
 
 		shadow = {
@@ -270,7 +270,7 @@ hl.on("hyprland.start", function()
 	hl.exec_cmd("dbus-update-activation-environment --systemd --all WAYLAND_DISPLAY XDG_CURRENT_DESKTOP")
 	hl.exec_cmd("systemctl --user import-environment QT_QPA_PLATFORMTHEME QT_STYLE_OVERRIDE")
 	hl.exec_cmd("systemctl --user start hyprland-session.target")
-	hl.exec_cmd("qs")
+	hl.exec_cmd("env MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=65536 qs")
 	hl.exec_cmd("vicinae server")
 	hl.exec_cmd("nm-applet --indicator")
 	hl.exec_cmd("kdeconnectd")

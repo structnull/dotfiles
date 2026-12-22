@@ -2,6 +2,9 @@
 //@ pragma Env __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 //@ pragma Env QT_QPA_PLATFORMTHEME=generic
+//@ pragma Env MALLOC_ARENA_MAX=2
+//@ pragma Env MALLOC_MMAP_THRESHOLD_=131072
+//@ pragma Env MALLOC_TRIM_THRESHOLD_=65536
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell

@@ -1,0 +1,8 @@
+# Antidote plugin list (~/.zsh_plugins.txt)
+# Regenerates automatically on next shell start whenever this file changes.
+# Run `antidote update` to update installed plugins.
+
+romkatv/zsh-defer
+kutsan/zsh-system-clipboard kind:defer
+zsh-users/zsh-autosuggestions kind:defer
+zdharma-continuum/fast-syntax-highlighting kind:defer

@@ -1,12 +1,15 @@
-# XDG Base Directory setup
+# ==============================================================================
+# XDG Base Directories & Core Helpers
+# ==============================================================================
 export XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
-
-# Cache and helper setup
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 
-typeset -U path PATH
+ZSH_CACHE_DIR="$XDG_CACHE_HOME/zsh"
+[[ -d "$ZSH_CACHE_DIR" ]] || mkdir -p "$ZSH_CACHE_DIR"
+
+typeset -U path PATH fpath FPATH
 
 command_exists() {
   (( $+commands[$1] ))
@@ -24,134 +27,148 @@ add_path_back() {
   [[ -d "$1" ]] && path+=("$1")
 }
 
-mkdir -p "$XDG_CACHE_HOME/zsh" >/dev/null 2>&1
+# Cache generated shell init scripts and rebuild only when the binary updates.
+cached_eval() {
+  local name="$1" bin="$2"
+  shift 2
+  local bin_path="${commands[$bin]-}"
+  [[ -n "$bin_path" ]] || return 1
+
+  local cache="$ZSH_CACHE_DIR/${name}.zsh"
+  if [[ ! -r "$cache" || "$bin_path" -nt "$cache" ]]; then
+    "$@" >| "$cache" 2>/dev/null || { rm -f "$cache"; return 1; }
+    zcompile "$cache" 2>/dev/null
+  fi
+  source "$cache"
+}
 
 
-# Zinit
-export ZINIT_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/zinit/zinit.git"
+# ==============================================================================
+# Environment & PATH
+# ==============================================================================
+unset LINES COLUMNS
 
-if [[ ! -r "$ZINIT_HOME/zinit.zsh" ]] && command_exists git; then
-  mkdir -p "${ZINIT_HOME:h}" >/dev/null 2>&1
-  git clone --depth=1 https://github.com/zdharma-continuum/zinit.git "$ZINIT_HOME"
-fi
+export EDITOR="nvim"
+export VISUAL="nvim"
+export READER="zathura"
+export TERMINAL="kitty"
+export BROWSER="helium-browser"
+export TRUEBROWSER="helium-browser"
+export VIDEO="mpv"
+export IMAGE="imv"
+export OPENER="mimeopen"
+export LANG="en_US.UTF-8"
+export COLORTERM="truecolor"
+export MANPAGER="nvim +Man!"
+export BAT_THEME="base16-256"
 
-safe_source "$ZINIT_HOME/zinit.zsh"
+# export JAVA_HOME="/usr/lib/jvm/java-17-openjdk"
+export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
+export CHROME_EXECUTABLE="/usr/bin/helium-browser"
+export XCURSOR_PATH="${XCURSOR_PATH:+$XCURSOR_PATH:}$HOME/.local/share/icons"
+
+add_path_front "$HOME/.local/bin"
+add_path_front "$HOME/.cargo/bin"
+[[ -n ${JAVA_HOME-} ]] && add_path_front "$JAVA_HOME/bin"
+add_path_back "$HOME/.pub-cache/bin"
+add_path_back "$HOME/.spicetify"
+export PATH
+
+# Android SDK tools if you need them:
+# add_path_back "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin"
+# add_path_back "$ANDROID_SDK_ROOT/platform-tools"
+# add_path_back "$ANDROID_SDK_ROOT/tools/bin"
+# add_path_back "$ANDROID_SDK_ROOT/emulator"
 
 
-# Prompt
-autoload -Uz colors compinit edit-command-line add-zsh-hook
-colors
-
-
-# History
+# ==============================================================================
+# Shell Options & History
+# ==============================================================================
 HISTSIZE=50000
 SAVEHIST=50000
 HISTFILE="$HOME/.zsh_history"
 
-setopt appendhistory
 setopt autocd
+setopt auto_pushd
+setopt pushd_ignore_dups
+setopt pushd_silent
 setopt correct
 setopt extendedglob
-setopt histignorealldups
-setopt histignorespace
-setopt inc_append_history
+setopt extended_history
+setopt hist_expire_dups_first
+setopt hist_find_no_dups
+setopt hist_ignore_all_dups
+setopt hist_ignore_space
+setopt hist_reduce_blanks
+setopt hist_save_no_dups
+setopt hist_verify
+setopt interactive_comments
 setopt nocaseglob
 setopt nocheckjobs
 setopt nobeep
 setopt numericglobsort
 setopt rcexpandparam
+setopt share_history
 
 
-# Plugins
-bind_history_search_keys() {
-  if (( $+widgets[history-search-multi-word] )); then
-    bindkey '^G' history-search-multi-word
-  fi
-
-  [[ -n ${terminfo[kcuu1]-} ]] && bindkey "${terminfo[kcuu1]}" history-beginning-search-backward
-  [[ -n ${terminfo[kcud1]-} ]] && bindkey "${terminfo[kcud1]}" history-beginning-search-forward
-  bindkey '^[[A' history-beginning-search-backward
-  bindkey '^[[B' history-beginning-search-forward
-}
-
-bind_clipboard_keys() {
-  if (( $+widgets[zsh-system-clipboard-vicmd-vi-yank-eol] )); then
-    bindkey -M vicmd Y zsh-system-clipboard-vicmd-vi-yank-eol
-  fi
-}
-
-if (( $+functions[zinit] )); then
-  zstyle ":plugin:history-search-multi-word" clear-on-cancel "no"
-  zinit ice wait lucid light-mode trackbinds bindmap'^R -> ^G' atload'bind_history_search_keys'
-  zinit light zdharma-continuum/history-search-multi-word
-
-  zinit ice wait lucid light-mode atload'bind_clipboard_keys'
-  zinit light kutsan/zsh-system-clipboard
-
-  zinit ice wait lucid light-mode atload'_zsh_autosuggest_start'
-  zinit light zsh-users/zsh-autosuggestions
-
-  zinit ice wait lucid light-mode
-  zinit light zdharma-continuum/fast-syntax-highlighting
-fi
+# ==============================================================================
+# Colors (LS_COLORS for completions and ls)
+# ==============================================================================
+cached_eval dircolors dircolors dircolors -b
 
 
-# Completion
+# ==============================================================================
+# Completions (cached 24h to skip repeated compaudit overhead)
+# ==============================================================================
 zmodload zsh/complist
+autoload -Uz compinit edit-command-line
+
 zstyle ':completion:*' menu select
-zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'
+zstyle ':completion:*' matcher-list \
+  'm:{a-zA-Z}={A-Za-z}' \
+  'r:|[._-]=* r:|=*' \
+  'l:|=* r:|=*'
 zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
+zstyle ':completion:*' group-name ''
+zstyle ':completion:*:descriptions' format '%F{blue}-- %d --%f'
+zstyle ':completion:*:warnings' format '%F{red}-- no matches found --%f'
 zstyle ':completion:*' rehash true
 zstyle ':completion:*' accept-exact '*(N)'
 zstyle ':completion:*' use-cache on
-zstyle ':completion:*' cache-path "$XDG_CACHE_HOME/zsh/zcompcache"
+zstyle ':completion:*' cache-path "$ZSH_CACHE_DIR/zcompcache"
 
 _comp_options+=(globdots)
-compinit -d "$XDG_CACHE_HOME/zsh/zcompdump-${ZSH_VERSION}"
+
+_zcompdump="$ZSH_CACHE_DIR/zcompdump-${ZSH_VERSION}"
+_zcompdump_stale=(${_zcompdump}(#qNmh+24))
+if [[ -r "$_zcompdump" && ${#_zcompdump_stale} -eq 0 ]]; then
+  compinit -C -d "$_zcompdump"
+else
+  compinit -d "$_zcompdump"
+  { zcompile "$_zcompdump" } &!
+fi
+unset _zcompdump _zcompdump_stale
 
 
-# Vi mode and key bindings
-bindkey -v
-export KEYTIMEOUT=1
-
-bindkey -M menuselect 'h' vi-backward-char
-bindkey -M menuselect 'j' vi-down-line-or-history
-bindkey -M menuselect 'k' vi-up-line-or-history
-bindkey -M menuselect 'l' vi-forward-char
-zle -N edit-command-line
-bindkey '^?' backward-delete-char
-bindkey '^e' edit-command-line
-bindkey -s '^f' 'yy\n'
-
-bind_history_search_keys
-bind_clipboard_keys
-
-zle-keymap-select() {
-  if [[ $KEYMAP == vicmd || $1 == block ]]; then
-    [[ -t 1 ]] && printf '\e[1 q'
-  elif [[ $KEYMAP == main || $KEYMAP == viins || -z $KEYMAP || $1 == beam ]]; then
-    [[ -t 1 ]] && printf '\e[5 q'
+# ==============================================================================
+# Helpers (defined before ZLE widgets that reference them)
+# ==============================================================================
+yy() {
+  local tmp cwd
+  tmp="$(mktemp -t yazi-cwd.XXXXXX)" || return 1
+  yazi "$@" --cwd-file="$tmp"
+  if [[ -r "$tmp" ]]; then
+    cwd="$(<"$tmp")"
+    [[ -n "$cwd" && "$cwd" != "$PWD" ]] && cd -- "$cwd"
   fi
-}
-zle -N zle-keymap-select
-
-zle-line-init() {
-  zle -K viins
-  [[ -t 1 ]] && printf '\e[5 q'
-}
-zle -N zle-line-init
-
-set_beam_cursor() {
-  [[ -t 1 ]] && printf '\e[5 q'
+  rm -f -- "$tmp"
 }
 
-add-zsh-hook precmd set_beam_cursor
-add-zsh-hook preexec set_beam_cursor
+mkcd() {
+  [[ -n "$1" ]] || { echo "usage: mkcd <dir>"; return 1; }
+  mkdir -p -- "$1" && cd -- "$1"
+}
 
-[[ -t 1 ]] && printf '\e[5 q'
-
-
-# Helpers
 ex() {
   [[ -n "$1" ]] || {
     echo "usage: ex <archive>"
@@ -161,37 +178,24 @@ ex() {
   if [[ -f "$1" ]]; then
     case "$1" in
       *.tar.bz2) tar xjvf "$1" ;;
-      *.tar.gz) tar xzvf "$1" ;;
-      *.bz2) bunzip2 -v "$1" ;;
-      *.rar) unrar x -y "$1" ;;
-      *.gz) gunzip -v "$1" ;;
-      *.tar) tar xvf "$1" ;;
-      *.tbz2) tar xjvf "$1" ;;
-      *.tgz) tar xzvf "$1" ;;
-      *.zip) unzip "$1" ;;
-      *.Z) uncompress -v "$1" ;;
-      *.7z) 7z x "$1" ;;
-      *.deb) ar x "$1" ;;
-      *.tar.xz) tar xvJf "$1" ;;
+      *.tar.gz)  tar xzvf "$1" ;;
+      *.bz2)     bunzip2 -v "$1" ;;
+      *.rar)     unrar x -y "$1" ;;
+      *.gz)      gunzip -v "$1" ;;
+      *.tar)     tar xvf "$1" ;;
+      *.tbz2)    tar xjvf "$1" ;;
+      *.tgz)     tar xzvf "$1" ;;
+      *.zip)     unzip "$1" ;;
+      *.Z)       uncompress -v "$1" ;;
+      *.7z)      7z x "$1" ;;
+      *.deb)     ar x "$1" ;;
+      *.tar.xz)  tar xvJf "$1" ;;
       *.tar.zst) tar --zstd -xvf "$1" ;;
       *) echo "'$1' cannot be extracted" ;;
     esac
   else
     echo "'$1' is not a valid file"
   fi
-}
-
-yy() {
-  local tmp cwd
-
-  tmp="$(mktemp -t yazi-cwd.XXXXXX)" || return 1
-  yazi "$@" --cwd-file="$tmp"
-
-  if cwd="$(cat -- "$tmp")" && [[ -n "$cwd" && "$cwd" != "$PWD" ]]; then
-    cd -- "$cwd" || return
-  fi
-
-  rm -f -- "$tmp"
 }
 
 mp3() {
@@ -207,46 +211,145 @@ mp3() {
 }
 
 
-# Environment
-unset LINES
-unset COLUMNS
+# ==============================================================================
+# Vi Mode, Built-in Text Objects/Surround, Cursor & ZLE Widgets
+# ==============================================================================
+bindkey -v
+export KEYTIMEOUT=1
 
-export FZF_COMPLETION_OPTS="--multi"
-export EDITOR="nvim"
-export VISUAL="nvim"
-export READER="zathura"
-export TERMINAL="kitty"
-export BROWSER="helium-browser"
-export TRUEBROWSER="brave"
-export VIDEO="mpv"
-export IMAGE="imv"
-export OPENER="mimeopen"
-export LANG="en_US.UTF-8"
-export COLORTERM="truecolor"
-export MANPAGER='nvim +Man!'
-export BAT_THEME='base16-256'
+# Built-in vi text objects (ci", di(, etc.) and surround (ysiw", cs"', ds")
+autoload -Uz select-bracketed select-quoted surround
+zle -N select-bracketed
+zle -N select-quoted
+zle -N delete-surround surround
+zle -N add-surround surround
+zle -N change-surround surround
 
-# export JAVA_HOME='/usr/lib/jvm/java-17-openjdk'
-export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
-export CHROME_EXECUTABLE="/usr/bin/google-chrome-stable"
+for _m in visual viopp; do
+  for _c in {a,i}${(s..)^:-'()[]{}<>bB'}; do
+    bindkey -M $_m $_c select-bracketed
+  done
+  for _c in {a,i}${(s..)^:-"'\"\`"}; do
+    bindkey -M $_m $_c select-quoted
+  done
+done
+unset _m _c
 
-add_path_front "$HOME/.local/bin"
-add_path_front "$HOME/.cargo/bin"
-[[ -n ${JAVA_HOME-} ]] && add_path_front "$JAVA_HOME/bin"
-add_path_back "$HOME/.pub-cache/bin"
-add_path_front "$HOME/.openfang/bin"
-export PATH
+bindkey -M vicmd cs change-surround
+bindkey -M vicmd ds delete-surround
+bindkey -M vicmd ys add-surround
+bindkey -M visual S add-surround
 
-# Android SDK tools if you need them:
-# add_path_back "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin"
-# add_path_back "$ANDROID_SDK_ROOT/platform-tools"
-# add_path_back "$ANDROID_SDK_ROOT/tools/bin"
-# add_path_back "$ANDROID_SDK_ROOT/emulator"
+# Completion menu navigation
+bindkey -M menuselect 'h' vi-backward-char
+bindkey -M menuselect 'j' vi-down-line-or-history
+bindkey -M menuselect 'k' vi-up-line-or-history
+bindkey -M menuselect 'l' vi-forward-char
 
-export XCURSOR_PATH="${XCURSOR_PATH:+$XCURSOR_PATH:}$HOME/.local/share/icons"
+# Edit command line in $EDITOR
+zle -N edit-command-line
+bindkey -M viins '^e' edit-command-line
+bindkey -M vicmd '^e' edit-command-line
+bindkey -M viins '^?' backward-delete-char
+
+# Prefix-based Up/Down history search
+[[ -n ${terminfo[kcuu1]-} ]] && bindkey "${terminfo[kcuu1]}" history-beginning-search-backward
+[[ -n ${terminfo[kcud1]-} ]] && bindkey "${terminfo[kcud1]}" history-beginning-search-forward
+bindkey '^[[A' history-beginning-search-backward
+bindkey '^[[B' history-beginning-search-forward
+bindkey '^[OA' history-beginning-search-backward
+bindkey '^[OB' history-beginning-search-forward
+
+# Clean Ctrl+F file manager widget (yazi) — does not pollute history or buffer
+_yazi_widget() {
+  local old_pwd="$PWD"
+  yy </dev/tty
+  if [[ "$PWD" != "$old_pwd" ]]; then
+    local fn
+    for fn in $precmd_functions; do
+      "$fn"
+    done
+  fi
+  zle reset-prompt
+}
+zle -N _yazi_widget
+bindkey -M viins '^f' _yazi_widget
+bindkey -M vicmd '^f' _yazi_widget
+
+# Ctrl+Z on an empty line foregrounds the suspended job (e.g. nvim)
+_fancy_ctrl_z() {
+  if [[ $#BUFFER -eq 0 ]]; then
+    BUFFER="fg"
+    zle accept-line -w
+  else
+    zle push-input -w
+    zle clear-screen -w
+  fi
+}
+zle -N _fancy_ctrl_z
+bindkey -M viins '^z' _fancy_ctrl_z
+bindkey -M vicmd '^z' _fancy_ctrl_z
+
+# Vi cursor shape switching (block in vicmd, beam in viins)
+zle-keymap-select() {
+  if [[ $KEYMAP == vicmd || $1 == block ]]; then
+    [[ -t 1 ]] && printf '\e[1 q'
+  else
+    [[ -t 1 ]] && printf '\e[5 q'
+  fi
+}
+zle -N zle-keymap-select
+
+zle-line-init() {
+  zle -K viins
+  [[ -t 1 ]] && printf '\e[5 q'
+}
+zle -N zle-line-init
 
 
-# Aliases
+# ==============================================================================
+# skim (sk — Rust fuzzy finder + fd + bat previews)
+# ==============================================================================
+if command_exists sk; then
+  export SKIM_COMPLETION_OPTS="--multi"
+  if command_exists fd; then
+    export SKIM_DEFAULT_COMMAND='fd --type f --hidden --follow --exclude .git'
+    export SKIM_CTRL_T_COMMAND="$SKIM_DEFAULT_COMMAND"
+    export SKIM_ALT_C_COMMAND='fd --type d --hidden --follow --exclude .git'
+
+    _skim_compgen_path() {
+      fd --hidden --follow --exclude .git . "$1"
+    }
+    _skim_compgen_dir() {
+      fd --type d --hidden --follow --exclude .git . "$1"
+    }
+  else
+    export SKIM_DEFAULT_COMMAND='rg --files --hidden --follow -g "!.git"'
+    export SKIM_CTRL_T_COMMAND="$SKIM_DEFAULT_COMMAND"
+  fi
+
+  export SKIM_DEFAULT_OPTIONS='--height 50% --layout=reverse --border --info=inline'
+  export SKIM_CTRL_T_OPTS='--preview "[ -f {} ] && bat --color=always --style=numbers --line-range=:500 {} 2>/dev/null || ([ -d {} ] && ls -la --color=always {})"'
+  export SKIM_ALT_C_OPTS='--preview "ls -la --color=always {}"'
+
+  if [[ -r /usr/share/skim/key-bindings.zsh ]]; then
+    source /usr/share/skim/key-bindings.zsh
+  else
+    cached_eval skim sk sk --shell zsh --shell-bindings
+  fi
+
+  bindkey -M vicmd '^t' skim-file-widget
+  bindkey -M vicmd '^r' skim-history-widget
+  bindkey -M vicmd '\ec' skim-cd-widget
+fi
+
+
+# ==============================================================================
+# Named Directories & Aliases
+# ==============================================================================
+hash -d win=/media/windows
+hash -d bkup=/media/windows/stuff/dotfiles
+
 alias neofetch='fastfetch'
 alias scrcpy='SDL_VIDEODRIVER=wayland scrcpy'
 alias ls='ls -Gh --color=auto'
@@ -257,40 +360,73 @@ alias ta='tmux attach-session'
 alias v='nvim'
 alias vim='nvim'
 alias win='/media/windows/'
+alias bkup='/media/windows/stuff/dotfiles'
 alias dir='dir --color=auto'
 alias vdir='vdir --color=auto'
 alias grep='grep --color=auto'
 alias fgrep='fgrep --color=auto'
 alias egrep='egrep --color=auto'
 alias py='python3'
-alias paclist="pacman -Qq | fzf --preview 'pacman -Qil {}' --layout=reverse --bind 'enter:execute(pacman -Qil {} | less)'"
+alias paclist="pacman -Qq | sk --preview 'pacman -Qil {}' --layout=reverse --bind 'enter:execute(pacman -Qil {} | less)'"
 alias zshrc='nvim ~/.zshrc'
+alias zplugs='nvim ~/.zsh_plugins.txt'
+alias reload='exec zsh'
 alias wttr='curl wttr.in'
-alias bkup='/media/windows/stuff/dotfiles'
 alias cava='TERM=st-256color cava'
 alias code='codium'
 alias tod='nvim $(date +%Y-%m-%d).md'
 alias deck='STEAM_MULTIPLE_XWAYLANDS=1 gamescope -W 1920 -H 1080 -f --xwayland-count 2 -r 60 -e --prefer-vk-device 8086:9a60 --adaptive-sync -- steam -gamepadui -steamdeck --pipewire-dmabuf'
 
-source <(fzf --zsh)
 
-export FZF_DEFAULT_COMMAND='rg --files --hidden --follow -g "!.git"'
-export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
-export FZF_DEFAULT_OPTS='--height 50% --layout=reverse --border --info=inline --preview "[ -f {} ] && (bat --color=always --style=numbers --line-range=:500 {} 2>/dev/null || sed -n '\''1,500p'\'' {})"'
-export FZF_HISTORY_OPTS='--no-preview'
-bindkey -M viins '\ec' fzf-cd-widget
-bindkey -M vicmd '\ec' fzf-cd-widget
+# ==============================================================================
+# Plugins via Antidote (auto-install + static compiled bundle)
+# ==============================================================================
+export ZSH_AUTOSUGGEST_MANUAL_REBIND=1
+export ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=20
+export ZSH_AUTOSUGGEST_STRATEGY=(history completion)
 
+_bind_clipboard_keys() {
+  if (( $+widgets[zsh-system-clipboard-vicmd-vi-yank-eol] )); then
+    bindkey -M vicmd Y zsh-system-clipboard-vicmd-vi-yank-eol
+  fi
+}
 
-# Extra completions
-safe_source /home/adharsh/.dart-cli-completion/zsh-config.zsh
+ANTIDOTE_DIR="$XDG_DATA_HOME/antidote"
+if [[ ! -r "$ANTIDOTE_DIR/antidote.zsh" ]] && command_exists git; then
+  git clone --depth=1 https://github.com/mattmc3/antidote.git "$ANTIDOTE_DIR"
+fi
 
+if [[ -r "$ANTIDOTE_DIR/antidote.zsh" ]]; then
+  # Lazy-load `antidote` CLI for interactive commands like `antidote update`
+  fpath=("$ANTIDOTE_DIR/functions" $fpath)
+  autoload -Uz antidote
 
-if command_exists starship; then
-  [[ -t 1 ]] && eval "$(starship init zsh)"
-else
-  PROMPT='%F{yellow}%n%f%F{magenta}@%f%F{blue}%m%f %~ %F{green}❯%f '
+  _zsh_plugins_txt="${ZDOTDIR:-$HOME}/.zsh_plugins.txt"
+  _zsh_plugins_zsh="$ZSH_CACHE_DIR/zsh_plugins.zsh"
+
+  if [[ -r "$_zsh_plugins_txt" ]]; then
+    if [[ ! -r "$_zsh_plugins_zsh" || "$_zsh_plugins_txt" -nt "$_zsh_plugins_zsh" ]]; then
+      (
+        source "$ANTIDOTE_DIR/antidote.zsh"
+        antidote bundle <"$_zsh_plugins_txt" >| "$_zsh_plugins_zsh"
+      ) && zcompile "$_zsh_plugins_zsh" 2>/dev/null
+    fi
+    safe_source "$_zsh_plugins_zsh"
+    if (( $+functions[zsh-defer] )); then
+      zsh-defer -c '_bind_clipboard_keys'
+    else
+      _bind_clipboard_keys
+    fi
+  fi
+  unset _zsh_plugins_txt _zsh_plugins_zsh
 fi
 
 
-export PATH=$PATH:/home/adharsh/.spicetify
+# ==============================================================================
+# Prompt (Starship, cached init)
+# ==============================================================================
+if [[ -t 1 && "$TERM" != "dumb" ]] && command_exists starship; then
+  cached_eval starship starship starship init zsh
+else
+  PROMPT='%F{yellow}%n%f%F{magenta}@%f%F{blue}%m%f %~ %F{green}❯%f '
+fi

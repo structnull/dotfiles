@@ -15,54 +15,36 @@ Item {
     readonly property int activeHeight: 18
     readonly property int itemSpacing: 2
 
+    readonly property var romanCache: [
+        "", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X",
+        "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX"
+    ]
+    readonly property var romanNumerals: [
+        { value: 1000, symbol: "M" },
+        { value: 900, symbol: "CM" },
+        { value: 500, symbol: "D" },
+        { value: 400, symbol: "CD" },
+        { value: 100, symbol: "C" },
+        { value: 90, symbol: "XC" },
+        { value: 50, symbol: "L" },
+        { value: 40, symbol: "XL" },
+        { value: 10, symbol: "X" },
+        { value: 9, symbol: "IX" },
+        { value: 5, symbol: "V" },
+        { value: 4, symbol: "IV" },
+        { value: 1, symbol: "I" }
+    ]
+
     function toRoman(value) {
         let num = Math.max(1, Math.floor(value));
-        const numerals = [{
-                value: 1000,
-                symbol: "M"
-            }, {
-                value: 900,
-                symbol: "CM"
-            }, {
-                value: 500,
-                symbol: "D"
-            }, {
-                value: 400,
-                symbol: "CD"
-            }, {
-                value: 100,
-                symbol: "C"
-            }, {
-                value: 90,
-                symbol: "XC"
-            }, {
-                value: 50,
-                symbol: "L"
-            }, {
-                value: 40,
-                symbol: "XL"
-            }, {
-                value: 10,
-                symbol: "X"
-            }, {
-                value: 9,
-                symbol: "IX"
-            }, {
-                value: 5,
-                symbol: "V"
-            }, {
-                value: 4,
-                symbol: "IV"
-            }, {
-                value: 1,
-                symbol: "I"
-            }];
+        if (num < romanCache.length)
+            return romanCache[num];
 
         let output = "";
-        for (let i = 0; i < numerals.length; i++) {
-            while (num >= numerals[i].value) {
-                output += numerals[i].symbol;
-                num -= numerals[i].value;
+        for (let i = 0; i < romanNumerals.length; i++) {
+            while (num >= romanNumerals[i].value) {
+                output += romanNumerals[i].symbol;
+                num -= romanNumerals[i].value;
             }
         }
         return output;

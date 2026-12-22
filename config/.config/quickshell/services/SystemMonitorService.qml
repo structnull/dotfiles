@@ -60,15 +60,24 @@ Singleton {
         if (processSortBy === mode)
             return;
         processSortBy = mode;
+        if (internal.lastComputedProcs.length > 0)
+            root._applyProcessSort();
         if (root.active && root.procsActive)
-            _readProcesses(true);
+            _readProcesses(false);
     }
 
     onProcsActiveChanged: {
         if (procsActive && active) {
+            internal.prevProcTicks = ({});
+            internal.prevProcUptimeSec = 0;
             _readProcesses(true);
+            initialProcsDeltaTimer.restart();
         } else if (!procsActive) {
+            initialProcsDeltaTimer.stop();
             updateProcs.running = false;
+            internal.prevProcTicks = ({});
+            internal.prevProcUptimeSec = 0;
+            internal.lastComputedProcs = [];
         }
     }
 
@@ -195,6 +204,7 @@ Singleton {
         property int diskUsage: 0
         property string diskUsed: "0.0"
         property string diskTotal: "0.0"
+        property double lastDiskSampleMs: 0
 
         // Network
         property string networkDown: "0 B/s"
@@ -208,6 +218,12 @@ Singleton {
         // Processes
         property var topProcesses: []
         property var procBuffer: []
+        property var lastComputedProcs: []
+        property var prevProcTicks: ({})
+        property double prevProcUptimeSec: 0
+        property double currentProcUptimeSec: 0
+        property int procClkTck: 100
+        property int procPageSize: 4096
 
         // Sensor detection state
         property bool sensorsDetected: false
@@ -231,11 +247,19 @@ Singleton {
         if (active) {
             triggerFullUpdate();
             initialDeltaTimer.restart();
-            if (procsActive)
+            if (procsActive) {
+                internal.prevProcTicks = ({});
+                internal.prevProcUptimeSec = 0;
                 _readProcesses(true);
+                initialProcsDeltaTimer.restart();
+            }
         } else {
             initialDeltaTimer.stop();
+            initialProcsDeltaTimer.stop();
             updateProcs.running = false;
+            internal.prevProcTicks = ({});
+            internal.prevProcUptimeSec = 0;
+            internal.lastComputedProcs = [];
         }
     }
 
@@ -244,7 +268,20 @@ Singleton {
             internal.sensorsDetected = true;
             detectSensors.running = true;
         }
-        updateDisk.running = true;
+        cpuFile.reload();
+        memFile.reload();
+        loadAvgFile.reload();
+        networkFile.reload();
+        uptimeFile.reload();
+        if (cpuTempPath !== "")
+            cpuTempFile.reload();
+        if (gpuMonitorEnabled)
+            _triggerGpuUpdate();
+        const nowMs = Date.now();
+        if (internal.diskTotal === "0.0" || (nowMs - internal.lastDiskSampleMs) >= 30000) {
+            internal.lastDiskSampleMs = nowMs;
+            updateDisk.running = true;
+        }
     }
 
     // ========================================================================
@@ -296,6 +333,17 @@ Singleton {
         }
     }
 
+    // Fast follow-up snapshot so live interval %CPU populates in ~450ms on open
+    Timer {
+        id: initialProcsDeltaTimer
+        interval: 450
+        repeat: false
+        onTriggered: {
+            if (root.active && root.procsActive)
+                root._readProcesses(false);
+        }
+    }
+
     // Top processes only polled while both window and procs view are active
     Timer {
         interval: 2000
@@ -331,6 +379,16 @@ Singleton {
         return kb + " KB";
     }
 
+    function _applyProcessSort() {
+        const list = internal.lastComputedProcs.slice();
+        if (root.processSortBy === "mem") {
+            list.sort((a, b) => (b.rssKb - a.rssKb) || (b.cpu - a.cpu));
+        } else {
+            list.sort((a, b) => (b.cpu - a.cpu) || (b.rssKb - a.rssKb));
+        }
+        internal.topProcesses = list.slice(0, 6);
+    }
+
     function _readProcesses(restartIfRunning) {
         if (!root.active || !root.procsActive)
             return;
@@ -340,6 +398,7 @@ Singleton {
             updateProcs.running = false;
         }
         internal.procBuffer = [];
+        internal.currentProcUptimeSec = 0;
         updateProcs.running = true;
     }
 
@@ -351,6 +410,8 @@ Singleton {
     Process {
         id: detectSensors
         command: ["bash", "-c", `
+            printf 'pagesize %s\\n' "$(getconf PAGESIZE 2>/dev/null || echo 4096)"
+            printf 'clktck %s\\n' "$(getconf CLK_TCK 2>/dev/null || echo 100)"
             cpu_temp=""
             for zone in /sys/class/thermal/thermal_zone*/temp; do
                 [ -f "$zone" ] || continue
@@ -408,6 +469,8 @@ Singleton {
                 const key = data.slice(0, split);
                 const value = data.slice(split + 1).trim();
                 if (key === "cpu") root.cpuTempPath = value;
+                else if (key === "pagesize") internal.procPageSize = parseInt(value, 10) || 4096;
+                else if (key === "clktck") internal.procClkTck = parseInt(value, 10) || 100;
                 else if (key === "usage") root.gpuUsagePath = value;
                 else if (key === "temp") root.gpuTempPath = value;
                 else if (key === "gpu") internal.gpuType = value;
@@ -590,12 +653,12 @@ Singleton {
 
     function _readCpuStats() {
         cpuFile.reload();
+        memFile.reload();
         if (cpuTempPath !== "")
             cpuTempFile.reload();
     }
 
     function _readCoreStats() {
-        memFile.reload();
         loadAvgFile.reload();
         networkFile.reload();
     }
@@ -756,35 +819,87 @@ Singleton {
     }
 
     // ========================================================================
-    // TOP PROCESSES MONITORING (ONLY WHEN PROCS VIEW ACTIVE)
+    // TOP PROCESSES MONITORING (LIVE INTERVAL %CPU VIA /proc/[pid]/stat)
     // ========================================================================
 
     Process {
         id: updateProcs
-        command: ["ps", "-eo", "pid=,comm=,pcpu=,rss=,pmem=", "--sort=" + (root.processSortBy === "mem" ? "-rss" : "-pcpu")]
+        command: [
+            "sh",
+            "-c",
+            "read -r up _ < /proc/uptime; " +
+            "printf 'META\\t%s\\n' \"$up\"; " +
+            "awk -v pg=" + internal.procPageSize + " 'FNR==1 { line=$0; l=index(line,\"(\"); r=0; " +
+            "for(i=length(line);i>0;i--) if(substr(line,i,1)==\")\"){r=i;break} " +
+            "if(l>1 && r>l){ pid=substr(line,1,l-2); comm=substr(line,l+1,r-l-1); " +
+            "split(substr(line,r+2),f,\" \"); ticks=f[12]+f[13]; rssKb=int((f[22]*pg)/1024); " +
+            "if(rssKb>0) printf \"%s\\t%s\\t%d\\t%d\\n\", pid, comm, ticks, rssKb } }' /proc/[0-9]*/stat 2>/dev/null"
+        ]
         stdout: SplitParser {
             onRead: line => {
                 if (!root.active || !root.procsActive)
                     return;
-                if (internal.procBuffer.length >= 6)
+                const parts = line.split("\t");
+                if (parts[0] === "META") {
+                    internal.currentProcUptimeSec = parseFloat(parts[1]) || 0;
                     return;
-                const match = /^\s*(\d+)\s+(.+?)\s+([\d.]+)\s+(\d+)\s+([\d.]+)\s*$/.exec(line);
-                if (!match)
+                }
+                if (parts.length < 4)
                     return;
-                const rssKb = parseInt(match[4], 10) || 0;
+                const pid = parts[0];
+                const name = parts[1].trim();
+                const ticks = parseInt(parts[2], 10) || 0;
+                const rssKb = parseInt(parts[3], 10) || 0;
                 internal.procBuffer.push({
-                    pid: match[1],
-                    name: match[2].trim(),
-                    cpu: parseFloat(match[3]) || 0,
-                    mem: parseFloat(match[5]) || 0,
-                    memLabel: root._formatRssKb(rssKb),
+                    pid: pid,
+                    name: name,
+                    ticks: ticks,
                     rssKb: rssKb
                 });
             }
         }
         onExited: {
-            if (root.active && root.procsActive)
-                internal.topProcesses = internal.procBuffer;
+            if (!root.active || !root.procsActive)
+                return;
+            const nowSec = internal.currentProcUptimeSec;
+            const dtSec = (internal.prevProcUptimeSec > 0 && nowSec > internal.prevProcUptimeSec)
+                ? (nowSec - internal.prevProcUptimeSec)
+                : 0;
+            const clk = internal.procClkTck > 0 ? internal.procClkTck : 100;
+            const totalRamKb = (parseFloat(internal.ramTotal) || 0) * 1048576;
+
+            const nextTicks = ({});
+            const computed = [];
+            const hadPrev = dtSec > 0.05;
+
+            for (let i = 0; i < internal.procBuffer.length; i++) {
+                const p = internal.procBuffer[i];
+                nextTicks[p.pid] = p.ticks;
+
+                let cpuPct = 0;
+                if (hadPrev && internal.prevProcTicks[p.pid] !== undefined) {
+                    const deltaTicks = Math.max(0, p.ticks - internal.prevProcTicks[p.pid]);
+                    cpuPct = Math.round(((deltaTicks / (dtSec * clk)) * 100) * 10) / 10;
+                }
+
+                const memPct = totalRamKb > 0
+                    ? Math.round(((p.rssKb / totalRamKb) * 100) * 10) / 10
+                    : 0;
+
+                computed.push({
+                    pid: p.pid,
+                    name: p.name,
+                    cpu: cpuPct,
+                    mem: memPct,
+                    memLabel: root._formatRssKb(p.rssKb),
+                    rssKb: p.rssKb
+                });
+            }
+
+            internal.prevProcTicks = nextTicks;
+            internal.prevProcUptimeSec = nowSec;
+            internal.lastComputedProcs = computed;
+            root._applyProcessSort();
         }
     }
 

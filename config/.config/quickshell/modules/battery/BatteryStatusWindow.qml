@@ -578,17 +578,17 @@ QsPopupWindow {
                     spacing: 4
 
                     Repeater {
-                        model: root.hourlyBuckets
+                        model: 24
 
                         delegate: Item {
                             id: barColumn
-                            required property var modelData
                             required property int index
 
+                            readonly property var bucket: root.hourlyBuckets[index] ?? ({ hasData: false, percentage: 0, charging: false, active: false })
                             readonly property bool isHovered: root.hoveredBarIndex === index
                             readonly property bool anyHovered: root.hoveredBarIndex >= 0
-                            readonly property real fillRatio: modelData.hasData
-                                ? Math.max(0.06, Math.min(1.0, modelData.percentage / 100))
+                            readonly property real fillRatio: bucket.hasData
+                                ? Math.max(0.06, Math.min(1.0, bucket.percentage / 100))
                                 : 0
 
                             Layout.fillWidth: true
@@ -601,7 +601,7 @@ QsPopupWindow {
 
                             // Slim bar rising from baseline (zero background slot box)
                             Rectangle {
-                                visible: barColumn.modelData.hasData
+                                visible: barColumn.bucket.hasData
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 y: historyChart.plotHeight - height
@@ -610,9 +610,9 @@ QsPopupWindow {
                                 color: {
                                     if (barColumn.isHovered)
                                         return Config.accentColor;
-                                    if (barColumn.modelData.charging)
+                                    if (barColumn.bucket.charging)
                                         return Qt.alpha(Config.accentColor, 0.78);
-                                    if (!barColumn.modelData.active)
+                                    if (!barColumn.bucket.active)
                                         return Qt.alpha(Config.textColor, 0.22);
                                     return Qt.alpha(Config.textColor, 0.78);
                                 }

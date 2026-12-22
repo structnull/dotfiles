@@ -163,12 +163,13 @@ return {
       workspaces = {
         {
           name = "notes",
-          path = "~/dot/vault/",
+          path = "~/Projects/vault/",
         },
       },
 
       daily_notes = {
         folder = "Daily",
+        workdays_only = false,
       },
 
       templates = {

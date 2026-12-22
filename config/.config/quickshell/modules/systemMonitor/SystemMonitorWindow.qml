@@ -466,15 +466,15 @@ QsPopupWindow {
                             spacing: 0
 
                             Repeater {
-                                model: SystemMonitorService.cpuCoreUsages
+                                model: SystemMonitorService.cpuCoreUsages.length
 
                                 delegate: Item {
                                     id: coreSlot
                                     required property int index
-                                    required property int modelData
 
+                                    readonly property int usage: Number(SystemMonitorService.cpuCoreUsages[index]) || 0
                                     readonly property bool isHottest: index === root.hottestCoreIndex
-                                    readonly property real ratio: Math.max(0.0, Math.min(1.0, modelData / 100.0))
+                                    readonly property real ratio: Math.max(0.0, Math.min(1.0, usage / 100.0))
 
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
@@ -487,7 +487,7 @@ QsPopupWindow {
                                         radius: 1
                                         color: {
                                             if (coreSlot.isHottest)
-                                                return coreSlot.modelData >= 90 ? Config.errorColor : Config.accentColor;
+                                                return coreSlot.usage >= 90 ? Config.errorColor : Config.accentColor;
                                             return Qt.alpha(Config.textColor, 0.72);
                                         }
 
@@ -571,57 +571,6 @@ QsPopupWindow {
                     PrecisionRail {
                         value: SystemMonitorService.ramUsage
                         accessibleLabel: "RAM usage, " + SystemMonitorService.ramUsage + " percent"
-                    }
-                }
-
-                // SWAP (shown only when swap is present)
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: SystemMonitorService.hasSwap
-                    spacing: 5
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-
-                        Text {
-                            Layout.fillWidth: true
-                            textFormat: Text.PlainText
-                            text: "SWAP"
-                            font.family: root.monoFont
-                            font.pixelSize: 11
-                            font.weight: Font.Bold
-                            font.letterSpacing: 1.3
-                            color: Config.mutedColor
-                        }
-
-                        Text {
-                            textFormat: Text.PlainText
-                            text: SystemMonitorService.swapUsed + " / " + SystemMonitorService.swapTotal + " GiB"
-                            font.family: root.monoFont
-                            font.pixelSize: 11
-                            color: Config.subtextColor
-                        }
-
-                        Text {
-                            Layout.preferredWidth: 36
-                            textFormat: Text.PlainText
-                            text: SystemMonitorService.swapUsage + "%"
-                            font.family: root.monoFont
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                            color: root.metricValueColor(SystemMonitorService.swapUsage)
-                            horizontalAlignment: Text.AlignRight
-
-                            Behavior on color {
-                                ColorAnimation { duration: Config.animDuration }
-                            }
-                        }
-                    }
-
-                    PrecisionRail {
-                        value: SystemMonitorService.swapUsage
-                        accessibleLabel: "Swap usage, " + SystemMonitorService.swapUsage + " percent"
                     }
                 }
 

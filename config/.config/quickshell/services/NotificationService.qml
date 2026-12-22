@@ -111,9 +111,12 @@ Singleton {
                 root.hidePopup(root.popups[root.popups.length - 1]);
             while (root.notifications.length > 100) {
                 const oldest = root.notifications[root.notifications.length - 1];
+                const hadNotif = !!oldest.notification;
                 oldest.notification?.dismiss();
                 if (root.records.includes(oldest))
                     root.records = root.records.filter(item => item !== oldest);
+                if (!hadNotif)
+                    oldest.destroy();
             }
         }
     }
