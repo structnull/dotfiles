@@ -121,7 +121,7 @@ cached_eval dircolors dircolors dircolors -b
 # Completions (cached 24h to skip repeated compaudit overhead)
 # ==============================================================================
 zmodload zsh/complist
-autoload -Uz compinit edit-command-line
+autoload -Uz compinit edit-command-line add-zle-hook-widget
 
 zstyle ':completion:*' menu select
 zstyle ':completion:*' matcher-list \
@@ -148,6 +148,54 @@ else
   { zcompile "$_zcompdump" } &!
 fi
 unset _zcompdump _zcompdump_stale
+
+
+# ==============================================================================
+# Plugins via Antidote (auto-install + static compiled bundle)
+# ==============================================================================
+export ZSH_AUTOSUGGEST_MANUAL_REBIND=1
+export ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=20
+export ZSH_AUTOSUGGEST_STRATEGY=(history completion)
+
+# Set vi mode before plugins/keybindings
+bindkey -v
+export KEYTIMEOUT=1
+
+_bind_clipboard_keys() {
+  if (( $+widgets[zsh-system-clipboard-vicmd-vi-yank-eol] )); then
+    bindkey -M vicmd Y zsh-system-clipboard-vicmd-vi-yank-eol
+  fi
+}
+
+ANTIDOTE_DIR="$XDG_DATA_HOME/antidote"
+if [[ ! -r "$ANTIDOTE_DIR/antidote.zsh" ]] && command_exists git; then
+  git clone --depth=1 https://github.com/mattmc3/antidote.git "$ANTIDOTE_DIR"
+fi
+
+if [[ -r "$ANTIDOTE_DIR/antidote.zsh" ]]; then
+  # Lazy-load `antidote` CLI for interactive commands like `antidote update`
+  fpath=("$ANTIDOTE_DIR/functions" $fpath)
+  autoload -Uz antidote
+
+  _zsh_plugins_txt="${ZDOTDIR:-$HOME}/.zsh_plugins.txt"
+  _zsh_plugins_zsh="$ZSH_CACHE_DIR/zsh_plugins.zsh"
+
+  if [[ -r "$_zsh_plugins_txt" ]]; then
+    if [[ ! -r "$_zsh_plugins_zsh" || "$_zsh_plugins_txt" -nt "$_zsh_plugins_zsh" ]]; then
+      (
+        source "$ANTIDOTE_DIR/antidote.zsh"
+        antidote bundle <"$_zsh_plugins_txt" >| "$_zsh_plugins_zsh"
+      ) && zcompile "$_zsh_plugins_zsh" 2>/dev/null
+    fi
+    safe_source "$_zsh_plugins_zsh"
+    if (( $+functions[zsh-defer] )); then
+      zsh-defer -c '_bind_clipboard_keys'
+    else
+      _bind_clipboard_keys
+    fi
+  fi
+  unset _zsh_plugins_txt _zsh_plugins_zsh
+fi
 
 
 # ==============================================================================
@@ -212,11 +260,8 @@ mp3() {
 
 
 # ==============================================================================
-# Vi Mode, Built-in Text Objects/Surround, Cursor & ZLE Widgets
+# Vi Mode Extensions, Built-in Text Objects/Surround, Cursor & ZLE Widgets
 # ==============================================================================
-bindkey -v
-export KEYTIMEOUT=1
-
 # Built-in vi text objects (ci", di(, etc.) and surround (ysiw", cs"', ds")
 autoload -Uz select-bracketed select-quoted surround
 zle -N select-bracketed
@@ -241,6 +286,7 @@ bindkey -M vicmd ys add-surround
 bindkey -M visual S add-surround
 
 # Completion menu navigation
+zmodload zsh/complist
 bindkey -M menuselect 'h' vi-backward-char
 bindkey -M menuselect 'j' vi-down-line-or-history
 bindkey -M menuselect 'k' vi-up-line-or-history
@@ -290,21 +336,22 @@ zle -N _fancy_ctrl_z
 bindkey -M viins '^z' _fancy_ctrl_z
 bindkey -M vicmd '^z' _fancy_ctrl_z
 
-# Vi cursor shape switching (block in vicmd, beam in viins)
-zle-keymap-select() {
+# Vi cursor shape switching via add-zle-hook-widget (preserves zsh-autocomplete hooks)
+_cursor_keymap_select() {
   if [[ $KEYMAP == vicmd || $1 == block ]]; then
     [[ -t 1 ]] && printf '\e[1 q'
   else
     [[ -t 1 ]] && printf '\e[5 q'
   fi
 }
-zle -N zle-keymap-select
 
-zle-line-init() {
+_cursor_line_init() {
   zle -K viins
   [[ -t 1 ]] && printf '\e[5 q'
 }
-zle -N zle-line-init
+
+add-zle-hook-widget keymap-select _cursor_keymap_select
+add-zle-hook-widget line-init _cursor_line_init
 
 
 # ==============================================================================
@@ -376,50 +423,6 @@ alias cava='TERM=st-256color cava'
 alias code='codium'
 alias tod='nvim $(date +%Y-%m-%d).md'
 alias deck='STEAM_MULTIPLE_XWAYLANDS=1 gamescope -W 1920 -H 1080 -f --xwayland-count 2 -r 60 -e --prefer-vk-device 8086:9a60 --adaptive-sync -- steam -gamepadui -steamdeck --pipewire-dmabuf'
-
-
-# ==============================================================================
-# Plugins via Antidote (auto-install + static compiled bundle)
-# ==============================================================================
-export ZSH_AUTOSUGGEST_MANUAL_REBIND=1
-export ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=20
-export ZSH_AUTOSUGGEST_STRATEGY=(history completion)
-
-_bind_clipboard_keys() {
-  if (( $+widgets[zsh-system-clipboard-vicmd-vi-yank-eol] )); then
-    bindkey -M vicmd Y zsh-system-clipboard-vicmd-vi-yank-eol
-  fi
-}
-
-ANTIDOTE_DIR="$XDG_DATA_HOME/antidote"
-if [[ ! -r "$ANTIDOTE_DIR/antidote.zsh" ]] && command_exists git; then
-  git clone --depth=1 https://github.com/mattmc3/antidote.git "$ANTIDOTE_DIR"
-fi
-
-if [[ -r "$ANTIDOTE_DIR/antidote.zsh" ]]; then
-  # Lazy-load `antidote` CLI for interactive commands like `antidote update`
-  fpath=("$ANTIDOTE_DIR/functions" $fpath)
-  autoload -Uz antidote
-
-  _zsh_plugins_txt="${ZDOTDIR:-$HOME}/.zsh_plugins.txt"
-  _zsh_plugins_zsh="$ZSH_CACHE_DIR/zsh_plugins.zsh"
-
-  if [[ -r "$_zsh_plugins_txt" ]]; then
-    if [[ ! -r "$_zsh_plugins_zsh" || "$_zsh_plugins_txt" -nt "$_zsh_plugins_zsh" ]]; then
-      (
-        source "$ANTIDOTE_DIR/antidote.zsh"
-        antidote bundle <"$_zsh_plugins_txt" >| "$_zsh_plugins_zsh"
-      ) && zcompile "$_zsh_plugins_zsh" 2>/dev/null
-    fi
-    safe_source "$_zsh_plugins_zsh"
-    if (( $+functions[zsh-defer] )); then
-      zsh-defer -c '_bind_clipboard_keys'
-    else
-      _bind_clipboard_keys
-    fi
-  fi
-  unset _zsh_plugins_txt _zsh_plugins_zsh
-fi
 
 
 # ==============================================================================

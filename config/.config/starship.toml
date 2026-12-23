@@ -1,8 +1,10 @@
-add_newline = false
-palette     = "mist"
+add_newline     = false
+palette         = "mist"
+command_timeout = 500
+scan_timeout    = 30
 
-format       = "$username$hostname$directory$git_branch$git_status$nodejs$python$rust$golang$bun $character"
-right_format = "$cmd_duration$time"
+format       = "$username$hostname$directory$git_branch$git_state$git_status$nodejs$python$rust$golang$bun$jobs$character"
+right_format = "$status$cmd_duration$time"
 
 [palettes.mist]
 ash  = "#c5cdd9"
@@ -39,25 +41,33 @@ home_symbol       = "~"
 truncation_length = 3
 truncate_to_repo  = true
 truncation_symbol = "../"
-format            = "[$path]($style)[$read_only]($read_only_style)"
+format            = "[$path]($style)[$read_only]($read_only_style) "
 
 # ── Git ─────────────────────────────────────────────────────────
 [git_branch]
-symbol = ""
-style  = "ash"
-format = " [$branch]($style)"
+symbol            = ""
+style             = "ash"
+truncation_length = 24
+truncation_symbol = "…"
+format            = "[$branch]($style) "
+
+[git_state]
+style  = "bold rose"
+format = '[$state( $progress_current/$progress_total)]($style) '
 
 [git_status]
-style      = "bold sand"
-format     = " ([$all_status$ahead_behind]($style))"
-ahead      = "↑$count"
-behind     = "↓$count"
-diverged   = "↕$ahead_count↓$behind_count"
-modified   = "~$count"
-staged     = "+$count"
-untracked  = "?$count"
-deleted    = "-$count"
-conflicted = "!$count"
+style      = "ash"
+format     = '$conflicted$stashed$deleted$renamed$modified$staged$untracked$ahead_behind'
+conflicted = "[!$count](bold rose) "
+stashed    = "[*$count](iris) "
+deleted    = "[-$count](rose) "
+renamed    = "[»$count](iris) "
+modified   = "[~$count](sand) "
+staged     = "[+$count](sage) "
+untracked  = "[?$count](fog) "
+ahead      = "[↑$count](sage) "
+behind     = "[↓$count](dust) "
+diverged   = "[↑$ahead_count ↓$behind_count](rose) "
 
 # ── Languages ───────────────────────────────────────────────────
 [nodejs]
@@ -68,7 +78,7 @@ format = "[node $version]($style) "
 [python]
 symbol        = ""
 style         = "fog"
-format        = "[py $version]($style) "
+format        = "[py $version( \\($virtualenv\\))]($style) "
 python_binary = ["python3", "python"]
 
 [rust]
@@ -86,7 +96,19 @@ symbol = ""
 style  = "sage"
 format = "[bun $version]($style) "
 
-# ── Right prompt ─────────────────────────────────────────────────
+# ── Background jobs ─────────────────────────────────────────────
+[jobs]
+symbol           = "bg:"
+number_threshold = 1
+style            = "iris"
+format           = "[$symbol$number]($style) "
+
+# ── Right prompt ────────────────────────────────────────────────
+[status]
+disabled = false
+style    = "bold rose"
+format   = "[$status]($style) "
+
 [cmd_duration]
 min_time = 2000
 style    = "dust"
