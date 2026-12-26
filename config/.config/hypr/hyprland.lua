@@ -2,15 +2,17 @@
 local env = {
 	HYPRCURSOR_SIZE = "24",
 	XCURSOR_SIZE = "24",
-	XCURSOR_THEME = "BreezeX-RoséPine-Linux",
+	XCURSOR_THEME = "rose-pine-hyprcursor",
 	HYPRCURSOR_THEME = "rose-pine-hyprcursor",
 	GDK_BACKEND = "wayland,x11",
 	MOZ_ENABLE_WAYLAND = "1",
 	QT_QPA_PLATFORM = "wayland;xcb",
 	QT_QPA_PLATFORMTHEME = "qt6ct",
+	QT_STYLE_OVERRIDE = "kvantum",
+	GTK_USE_PORTAL = "1",
+	NIXOS_OZONE_WL = "1",
 	QT_AUTO_SCREEN_SCALE_FACTOR = "1",
 	QT_WAYLAND_DISABLE_WINDOWDECORATION = "1",
-	QT_QUICK_CONTROLS_STYLE = "org.kde.desktop",
 	XDG_SESSION_TYPE = "wayland",
 	XDG_SESSION_DESKTOP = "Hyprland",
 	XDG_CURRENT_DESKTOP = "Hyprland",
@@ -272,9 +274,9 @@ hl.on("hyprland.start", function()
 	hl.exec_cmd("systemctl --user start hyprland-session.target")
 	hl.exec_cmd("env MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=65536 qs")
 	hl.exec_cmd("vicinae server")
-	hl.exec_cmd("nm-applet --indicator")
-	hl.exec_cmd("kdeconnectd")
-	hl.exec_cmd("kdeconnect-indicator")
+-- 	hl.exec_cmd("nm-applet --indicator") -- NixOS: not installed
+-- 	hl.exec_cmd("kdeconnectd") -- NixOS: not installed
+-- 	hl.exec_cmd("kdeconnect-indicator") -- NixOS: not installed
 	hl.exec_cmd("awww-daemon")
 	hl.exec_cmd("hypridle")
 	hl.exec_cmd("hyprctl setcursor rose-pine-hyprcursor 24")

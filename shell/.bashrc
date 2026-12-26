@@ -33,8 +33,8 @@ export LANG="en_US.UTF-8"
 export EDITOR="nvim"
 export VISUAL="nvim"
 export MANPAGER="nvim +Man!"
-export BROWSER="helium-browser"
-export TRUEBROWSER="helium-browser"
+export BROWSER="helium"
+export TRUEBROWSER="helium"
 export BAT_THEME="base16-256"
 
 
