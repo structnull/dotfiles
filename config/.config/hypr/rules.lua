@@ -7,7 +7,7 @@ local config = {
         { name = "immediate-title", immediate = true, match = { title = [[^(glxgears|vkcubepp|hl_linux)$]] } },
 
         -- Media Players & UI Apps (Opacity & Grouping)
-        { name = "opacity-chat", opacity = "0.70 0.60", match = { class = [[^([Ss]potify|vesktop|io.github.yapfast.Yapfast)$]] } },
+        { name = "opacity-chat", opacity = "0.70 0.60", match = { class = [[^([Ss]potify|vesktop)$]] } },
         { name = "opacity-tools", opacity = "0.80 0.80", match = { class = [[^(code-oss|codium|pcmanfm-qt|org.kde.polkit-kde-authentication-agent-1)$]] } },
         { name = "group-deny", group = "deny", match = { class = [[^(.*rnote.*|scrcpy|speedynote)$]] } },
 

@@ -19,3 +19,4 @@ singleton PolkitService PolkitService.qml
 singleton GrayscaleService GrayscaleService.qml
 singleton LayoutService LayoutService.qml
 singleton PopupService PopupService.qml
+singleton ShelfService ShelfService.qml

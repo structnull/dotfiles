@@ -6,6 +6,7 @@ import Quickshell.Wayland
 import Quickshell.Widgets
 import qs.config
 import qs.services
+import "."
 
 PopupWindow {
     id: root
@@ -17,10 +18,8 @@ PopupWindow {
 
     readonly property var anchorWindow: anchorItem ? anchorItem.QsWindow.window : null
     readonly property var targetScreen: anchorWindow?.screen ?? Quickshell.screens[0] ?? null
-    property bool isClosing: false
-    property bool _isHandoff: false
+    readonly property bool isClosing: motion.isClosing
     property bool _morphEnabled: false
-    property real openProgress: 0.0
     property real submenuSlideX: 0
     property real submenuOpacity: 1.0
     property int focusedIndex: -1
@@ -67,13 +66,14 @@ PopupWindow {
         item: background
     }
 
-    BackgroundEffect.blurRegion: Region {
+    BackgroundEffect.blurRegion: motion.blurVisible ? blurMaskRegion : null
+    Region {
         id: blurMaskRegion
-        x: background.x
-        y: background.y
-        width: background.width
-        height: background.height
-        radius: background.radius
+        x: Math.max(0, Math.round(background.x))
+        y: Math.max(0, Math.round(background.y))
+        width: Math.max(1, Math.round(background.width))
+        height: Math.max(1, Math.round(background.height))
+        radius: Math.round(background.radius)
     }
 
     anchor {
@@ -84,9 +84,29 @@ PopupWindow {
         adjustment: PopupAdjustment.Slide
     }
 
-    // Fixed-bounds transparent Wayland surface prevents buffer reallocation flicker
+    // Exact original surface width preserves pixel-identical tray menu alignment
     implicitWidth: Math.max(1, Math.min(root.maxMenuWidth + 10, (targetScreen?.width ?? 1920) - 10))
-    implicitHeight: root.maxAllowedHeight
+    implicitHeight: root.maxAllowedHeight + 12
+
+    WaterdropMotion {
+        id: motion
+        targetWidth: Math.min(root.targetCardWidth, root.implicitWidth - 10)
+        targetHeight: root.targetCardHeight
+        targetRadius: Config.radiusLarge
+        seedWidth: 68
+        seedHeight: 22
+        startY: -10
+        endY: 0
+        morphTargetEnabled: root._morphEnabled
+        morphDuration: Config.animMorph - 40
+
+        onGeometryTick: root._syncRegions()
+        onClosed: {
+            root.visible = false;
+            root.menuStack = [];
+            root.focusedIndex = -1;
+        }
+    }
 
     function _syncRegions() {
         if (typeof inputMaskRegion.changed === "function")
@@ -230,18 +250,15 @@ PopupWindow {
         menuViewport.contentY = 0;
         menuStack = [];
         focusedIndex = -1;
-        isClosing = false;
-        _isHandoff = false;
         _morphEnabled = false;
-        closeAnimation.stop();
         if (!root.visible)
-            openProgress = 0;
+            motion.reset();
         recalculateWidth();
         PopupService.registerOpen(root);
         root.visible = true;
-        openAnimation.restart();
+        motion.open();
         Qt.callLater(() => {
-            if (root.visible && !root.isClosing) {
+            if (root.visible && !motion.isClosing) {
                 root._morphEnabled = true;
                 root._syncRegions();
             }
@@ -249,23 +266,15 @@ PopupWindow {
     }
 
     function close() {
-        if (!root.visible || isClosing)
+        if (!root.visible || motion.isClosing)
             return;
-
-        isClosing = true;
-        _isHandoff = false;
-        openAnimation.stop();
-        closeAnimation.restart();
+        motion.close(false);
     }
 
     function handoffClose() {
         if (!root.visible)
             return;
-
-        isClosing = true;
-        _isHandoff = true;
-        openAnimation.stop();
-        closeAnimation.restart();
+        motion.close(true);
     }
 
     onAnchorItemChanged: {
@@ -293,14 +302,10 @@ PopupWindow {
                     background.forceActiveFocus();
             });
         } else {
-            openAnimation.stop();
-            closeAnimation.stop();
+            motion.reset();
             submenuAnim.stop();
             menuStack = [];
             focusedIndex = -1;
-            openProgress = 0;
-            isClosing = false;
-            _isHandoff = false;
             _morphEnabled = false;
             PopupService.unregister(root);
             TrayService.unregisterActiveMenu(root);
@@ -326,35 +331,6 @@ PopupWindow {
         font.family: Config.font
         font.pixelSize: 12
         font.weight: Font.DemiBold
-    }
-
-    NumberAnimation {
-        id: openAnimation
-        target: root
-        property: "openProgress"
-        to: 1.0
-        duration: Config.animOpen - 30
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: Config.appleCurve
-    }
-
-    NumberAnimation {
-        id: closeAnimation
-        target: root
-        property: "openProgress"
-        to: 0.0
-        duration: root._isHandoff ? Config.animHandoff : Config.animClose - 20
-        easing.type: Easing.OutCubic
-        onFinished: {
-            if (!root.isClosing)
-                return;
-
-            root.visible = false;
-            root.menuStack = [];
-            root.focusedIndex = -1;
-            root.isClosing = false;
-            root._isHandoff = false;
-        }
     }
 
     ParallelAnimation {
@@ -385,41 +361,16 @@ PopupWindow {
     // --- VISUALS ---
     Rectangle {
         id: background
-        width: Math.min(root.targetCardWidth, parent.width)
-        height: root.targetCardHeight
+        width: Math.min(parent.width, motion.width)
+        height: motion.height
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.round((1.0 - root.openProgress) * -6)
+        y: motion.y
         color: Config.backgroundTransparentColor
         border.color: Qt.alpha(Config.textColor, 0.20)
         border.width: 1
-        radius: Config.radiusLarge
+        radius: motion.radius
+        opacity: motion.opacity
         clip: true
-        transformOrigin: Item.Top
-
-        scale: 0.965 + (root.openProgress * 0.035)
-        opacity: root.isClosing ? root.openProgress : Math.min(1.0, root.openProgress * 1.45)
-
-        onWidthChanged: root._syncRegions()
-        onHeightChanged: root._syncRegions()
-        onYChanged: root._syncRegions()
-
-        Behavior on width {
-            enabled: root._morphEnabled && !root.isClosing
-            NumberAnimation {
-                duration: Config.animMorph - 40
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Config.appleCurve
-            }
-        }
-
-        Behavior on height {
-            enabled: root._morphEnabled && !root.isClosing
-            NumberAnimation {
-                duration: Config.animMorph - 40
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Config.appleCurve
-            }
-        }
 
         focus: true
         Keys.onPressed: event => {
@@ -454,8 +405,13 @@ PopupWindow {
 
         Flickable {
             id: menuViewport
-            anchors.fill: parent
-            anchors.margins: root.frameInset
+            width: Math.max(1, motion.settledWidth - (root.frameInset * 2))
+            height: Math.max(1, motion.settledHeight - (root.frameInset * 2))
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.frameInset + motion.contentOffsetY
+            opacity: motion.contentOpacity
+            scale: motion.contentScale
+            transformOrigin: Item.Top
             contentWidth: width
             contentHeight: mainColumn.implicitHeight
             interactive: contentHeight > height

@@ -12,6 +12,7 @@ import Quickshell.Io
 import qs.services
 import "./modules/bar/"
 import "./modules/osd/"
+import "./modules/shelf/"
 
 ShellRoot {
     id: root
@@ -164,6 +165,18 @@ ShellRoot {
         function monocle(): void { LayoutService.show("monocle"); }
     }
 
+    IpcHandler {
+        target: "shelf"
+
+        function open(): void { ShelfService.show(); }
+        function close(): void { ShelfService.hide(); }
+        function hide(): void { ShelfService.hide(); }
+        function toggle(): void { ShelfService.toggle(); }
+        function clear(): void { ShelfService.clearAll(); }
+        function copyAll(): void { ShelfService.copyAll(); }
+        function add(path: string): void { ShelfService.addPaths([path]); }
+    }
+
     // =========================================================================
     // UI COMPONENTS - LAZY LOADING
     // =========================================================================
@@ -193,5 +206,11 @@ ShellRoot {
     LazyLoader {
         active: PolkitService.isActive
         source: "./modules/polkit/PolkitOverlay.qml"
+    }
+    // File Shelf Overlay (macOS-style top-center drop shelf + folder peek)
+    LazyLoader {
+        id: shelfLoader
+        active: ShelfService.overlayLoaded
+        source: "./modules/shelf/ShelfOverlay.qml"
     }
 }

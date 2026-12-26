@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.config
 import qs.services
+import "."
 
 PopupWindow {
     id: root
@@ -21,6 +22,18 @@ PopupWindow {
     signal closing
 
     readonly property int screenMargin: 5
+    readonly property int maxAllowedHeight: Math.min(popupMaxHeight, Math.max(48, (targetScreen?.height ?? 1080) - Config.barHeight - 16))
+    readonly property real targetCardWidth: Math.min(popupWidth, Math.max(120, (targetScreen?.width ?? 1920) - (screenMargin * 2)))
+    readonly property real targetCardHeight: Math.min(
+        maxAllowedHeight,
+        Math.max(48, (_settledContentHeight > 0 ? _settledContentHeight : contentImplicitHeight) + 32)
+    )
+
+    readonly property bool isClosing: motion.isClosing
+    property bool _closingEmitted: false
+    property bool _morphEnabled: false
+    property bool _pendingOpen: false
+    property real _settledContentHeight: 0
 
     anchor {
         item: root.anchorItem
@@ -38,42 +51,38 @@ PopupWindow {
         item: background
     }
 
-    BackgroundEffect.blurRegion: Region {
+    BackgroundEffect.blurRegion: motion.blurVisible ? blurMaskRegion : null
+    Region {
         id: blurMaskRegion
-        x: background.x
-        y: background.y
-        width: background.width
-        height: background.height
-        radius: background.radius
+        x: Math.max(0, Math.round(background.x))
+        y: Math.max(0, Math.round(background.y))
+        width: Math.max(1, Math.round(background.width))
+        height: Math.max(1, Math.round(background.height))
+        radius: Math.round(background.radius)
     }
 
-    // Fixed-bounds transparent Wayland surface prevents buffer reallocation flicker during resizes
-    readonly property int maxAllowedHeight: Math.min(popupMaxHeight, Math.max(48, (targetScreen?.height ?? 1080) - Config.barHeight - 16))
+    // Exact original surface bounds preserve pixel-identical bar alignment
     implicitWidth: Math.max(1, Math.min((targetScreen?.width ?? 1920) - 10, popupWidth + (screenMargin * 2)))
-    implicitHeight: maxAllowedHeight
+    implicitHeight: maxAllowedHeight + 16
     visible: false
     color: "transparent"
 
-    property bool isClosing: false
-    property bool _isHandoff: false
-    property bool _closingEmitted: false
-    property bool _morphEnabled: false
-    property bool _pendingOpen: false
-    property real _settledContentHeight: 0
-    property real openProgress: 0.0
+    WaterdropMotion {
+        id: motion
+        targetWidth: root.targetCardWidth
+        targetHeight: root.targetCardHeight
+        targetRadius: Config.radiusLarge
+        startY: -12
+        endY: 0
+        morphTargetEnabled: root._morphEnabled
 
-    readonly property real targetCardHeight: Math.min(
-        maxAllowedHeight,
-        Math.max(48, (_settledContentHeight > 0 ? _settledContentHeight : contentImplicitHeight) + 32)
-    )
-
-    readonly property real cardOpacity: isClosing
-        ? openProgress
-        : Math.min(1.0, openProgress * 1.45)
-
-    readonly property real contentOpacity: isClosing
-        ? Math.max(0, Math.min(1, (openProgress - 0.10) / 0.90))
-        : Math.max(0, Math.min(1, (openProgress - 0.08) / 0.72))
+        onGeometryTick: root._syncRegions()
+        onClosed: {
+            root._closingEmitted = true;
+            root.closing();
+            root.visible = false;
+        }
+    }
 
     function _syncRegions() {
         if (typeof inputMaskRegion.changed === "function")
@@ -84,12 +93,9 @@ PopupWindow {
 
     function _startOpenAnimation() {
         _pendingOpen = false;
-        isClosing = false;
-        _isHandoff = false;
-        closeAnimation.stop();
-        openAnimation.restart();
+        motion.open();
         Qt.callLater(() => {
-            if (root.visible && !root.isClosing) {
+            if (root.visible && !motion.isClosing) {
                 root._morphEnabled = true;
                 background.forceActiveFocus();
                 root._syncRegions();
@@ -98,86 +104,43 @@ PopupWindow {
     }
 
     function openWindow() {
-        if (visible && isClosing) {
-            // Interruptible reopen mid-close: seamlessly reverse from current openProgress
-            isClosing = false;
-            _isHandoff = false;
+        if (visible && motion.isClosing) {
+            // Interruptible reopen mid-close: seamlessly reverse from current progress
             _closingEmitted = false;
-            closeAnimation.stop();
             PopupService.registerOpen(root);
-            openAnimation.restart();
+            motion.open();
             return;
         }
         visible = true;
     }
 
     function closeWindow() {
-        if (!visible || isClosing)
+        if (!visible || motion.isClosing)
             return;
         _pendingOpen = false;
-        isClosing = true;
-        _isHandoff = false;
-        openAnimation.stop();
-        closeAnimation.restart();
+        motion.close(false);
     }
 
     function handoffClose() {
         if (!visible)
             return;
         _pendingOpen = false;
-        isClosing = true;
-        _isHandoff = true;
-        openAnimation.stop();
-        closeAnimation.restart();
+        motion.close(true);
     }
 
     onContentImplicitHeightChanged: {
         if (contentImplicitHeight > 0) {
             _settledContentHeight = contentImplicitHeight;
-            if (_pendingOpen && visible && !isClosing)
+            if (_pendingOpen && visible && !motion.isClosing)
                 _startOpenAnimation();
-        }
-    }
-
-    // -- Open: Apple critically-damped deceleration (interruptible from current openProgress) --
-    NumberAnimation {
-        id: openAnimation
-        target: root
-        property: "openProgress"
-        to: 1.0
-        duration: Config.animOpen
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: Config.appleCurve
-    }
-
-    // -- Close: crisp immediate deceleration (faster on popup-to-popup handoff) --
-    NumberAnimation {
-        id: closeAnimation
-        target: root
-        property: "openProgress"
-        to: 0.0
-        duration: root._isHandoff ? Config.animHandoff : Config.animClose
-        easing.type: Easing.OutCubic
-        onFinished: {
-            if (!root.isClosing)
-                return;
-
-            root._closingEmitted = true;
-            root.closing();
-            root.visible = false;
-            root.isClosing = false;
-            root._isHandoff = false;
         }
     }
 
     onVisibleChanged: {
         if (visible) {
-            isClosing = false;
-            _isHandoff = false;
             _closingEmitted = false;
             _morphEnabled = false;
-            closeAnimation.stop();
-            openProgress = 0;
+            motion.reset();
             PopupService.registerOpen(root);
 
             if (contentImplicitHeight > 0) {
@@ -186,13 +149,12 @@ PopupWindow {
             } else {
                 _pendingOpen = true;
                 Qt.callLater(() => {
-                    if (root._pendingOpen && root.visible && !root.isClosing)
+                    if (root._pendingOpen && root.visible && !motion.isClosing)
                         root._startOpenAnimation();
                 });
             }
         } else {
-            openAnimation.stop();
-            closeAnimation.stop();
+            motion.reset();
             _pendingOpen = false;
             _morphEnabled = false;
             PopupService.unregister(root);
@@ -200,9 +162,6 @@ PopupWindow {
                 _closingEmitted = true;
                 root.closing();
             }
-            openProgress = 0;
-            isClosing = false;
-            _isHandoff = false;
         }
     }
 
@@ -213,39 +172,30 @@ PopupWindow {
 
         Rectangle {
             id: background
-            width: Math.min(root.popupWidth, parent.width)
-            height: root.targetCardHeight
+            width: Math.min(parent.width, motion.width)
+            height: motion.height
             anchors.horizontalCenter: parent.horizontalCenter
-            y: Math.round((1.0 - root.openProgress) * -8)
+            y: motion.y
             color: Config.backgroundTransparentColor
-            radius: Config.radiusLarge
+            radius: motion.radius
             border.width: 1.0
             border.color: Qt.alpha(Config.textColor, 0.2)
+            opacity: motion.opacity
             clip: true
-
-            transformOrigin: Item.Top
-            scale: 0.965 + (root.openProgress * 0.035)
-            opacity: root.cardOpacity
-
-            onHeightChanged: root._syncRegions()
-            onYChanged: root._syncRegions()
-
-            Behavior on height {
-                enabled: root._morphEnabled && !root.isClosing
-                NumberAnimation {
-                    duration: Config.animMorph
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Config.appleCurve
-                }
-            }
 
             Keys.onEscapePressed: root.closeWindow()
 
+            // Fixed to settled dimensions inside clipping card; fades in smoothly
+            // once the glass droplet has bloomed wide (zero mid-bloom slicing).
             Item {
                 id: contentContainer
-                anchors.fill: parent
-                anchors.margins: 16
-                opacity: root.contentOpacity
+                width: Math.max(1, motion.settledWidth - 32)
+                height: Math.max(1, motion.settledHeight - 32)
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 16 + motion.contentOffsetY
+                opacity: motion.contentOpacity
+                scale: motion.contentScale
+                transformOrigin: Item.Top
             }
         }
     }

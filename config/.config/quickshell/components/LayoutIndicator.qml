@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.config
 import qs.services
+import "."
 
 Item {
     id: root
@@ -193,20 +194,28 @@ Item {
                 readonly property var anchorWindow: root.QsWindow.window
                 readonly property var targetScreen: anchorWindow?.screen ?? Quickshell.screens[0] ?? null
 
-                property bool isClosing: false
-                property real openProgress: 0.0
+                readonly property bool isClosing: popupMotion.isClosing
                 property int selectedIndex: 0
+                readonly property real cardTargetW: Math.min(352, Math.max(240, (targetScreen?.width ?? 1920) - 16))
+                readonly property real cardTargetH: Math.max(80, cardContent.implicitHeight + 28)
 
                 color: "transparent"
                 visible: false
                 grabFocus: true
 
-                BackgroundEffect.blurRegion: Region {
-                    x: card.x
-                    y: card.y
-                    width: card.width
-                    height: card.height
-                    radius: card.radius
+                mask: Region {
+                    id: layoutInputRegion
+                    item: card
+                }
+
+                BackgroundEffect.blurRegion: popupMotion.blurVisible ? layoutBlurRegion : null
+                Region {
+                    id: layoutBlurRegion
+                    x: Math.max(0, Math.round(card.x))
+                    y: Math.max(0, Math.round(card.y))
+                    width: Math.max(1, Math.round(card.width))
+                    height: Math.max(1, Math.round(card.height))
+                    radius: Math.round(card.radius)
                 }
 
                 anchor {
@@ -217,8 +226,27 @@ Item {
                     adjustment: PopupAdjustment.Slide
                 }
 
-                implicitWidth: Math.min(352, Math.max(240, (targetScreen?.width ?? 1920) - 16))
-                implicitHeight: cardContent.implicitHeight + 28
+                implicitWidth: Math.ceil(cardTargetW + 10)
+                implicitHeight: Math.ceil(cardTargetH + 14)
+
+                WaterdropMotion {
+                    id: popupMotion
+                    targetWidth: popup.cardTargetW
+                    targetHeight: popup.cardTargetH
+                    targetRadius: Config.radiusLarge
+                    startY: -10
+                    endY: 0
+
+                    onGeometryTick: {
+                        if (typeof layoutInputRegion.changed === "function")
+                            layoutInputRegion.changed();
+                        if (typeof layoutBlurRegion.changed === "function")
+                            layoutBlurRegion.changed();
+                    }
+                    onClosed: {
+                        popup.visible = false;
+                    }
+                }
 
                 function syncSelectedToCurrent() {
                     const idx = LayoutService.supportedLayouts.indexOf(LayoutService.currentLayout);
@@ -227,23 +255,19 @@ Item {
 
                 function open() {
                     syncSelectedToCurrent();
-                    isClosing = false;
-                    closeAnim.stop();
-                    openProgress = 0;
+                    popupMotion.reset();
                     visible = true;
-                    openAnim.restart();
+                    popupMotion.open();
                     Qt.callLater(() => {
-                        if (popup.visible && !popup.isClosing)
+                        if (popup.visible && !popupMotion.isClosing)
                             card.forceActiveFocus();
                     });
                 }
 
                 function close() {
-                    if (!visible || isClosing)
+                    if (!visible || popupMotion.isClosing)
                         return;
-                    isClosing = true;
-                    openAnim.stop();
-                    closeAnim.restart();
+                    popupMotion.close(false);
                 }
 
                 function choose(index: int) {
@@ -255,51 +279,23 @@ Item {
 
                 onVisibleChanged: {
                     if (!visible) {
-                        openAnim.stop();
-                        closeAnim.stop();
-                        openProgress = 0;
-                        isClosing = false;
+                        popupMotion.reset();
                         root.pickerLoaded = false;
-                    }
-                }
-
-                NumberAnimation {
-                    id: openAnim
-                    target: popup
-                    property: "openProgress"
-                    from: 0
-                    to: 1
-                    duration: 220
-                    easing.type: Easing.OutQuart
-                }
-
-                NumberAnimation {
-                    id: closeAnim
-                    target: popup
-                    property: "openProgress"
-                    to: 0
-                    duration: 160
-                    easing.type: Easing.InOutCubic
-                    onFinished: {
-                        if (!popup.isClosing)
-                            return;
-                        popup.visible = false;
-                        popup.isClosing = false;
                     }
                 }
 
                 Rectangle {
                     id: card
-                    anchors.fill: parent
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(parent.width, popupMotion.width)
+                    height: popupMotion.height
+                    y: popupMotion.y
                     color: Config.backgroundTransparentColor
-                    radius: Config.radiusLarge
+                    radius: popupMotion.radius
                     border.width: 1
                     border.color: Qt.alpha(Config.textColor, 0.20)
+                    opacity: popupMotion.opacity
                     clip: true
-                    transformOrigin: Item.Top
-
-                    scale: 0.97 + (popup.openProgress * 0.03)
-                    opacity: popup.openProgress
 
                     focus: true
                     Keys.onPressed: event => {
@@ -335,12 +331,12 @@ Item {
 
                     ColumnLayout {
                         id: cardContent
-                        anchors {
-                            left: parent.left
-                            right: parent.right
-                            top: parent.top
-                            margins: 14
-                        }
+                        width: Math.max(1, popup.cardTargetW - 28)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 14 + popupMotion.contentOffsetY
+                        opacity: popupMotion.contentOpacity
+                        scale: popupMotion.contentScale
+                        transformOrigin: Item.Top
                         spacing: 10
 
                         // Swiss header

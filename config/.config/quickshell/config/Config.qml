@@ -81,6 +81,25 @@ Singleton {
     readonly property int animMorph: getState("animations.morph", 260)
     readonly property var appleCurve: [0.22, 1.0, 0.36, 1.0, 1.0, 1.0]
 
+    // Waterdrop Liquid Motion Tokens (shared by all bar popups & drop overlays)
+    readonly property int waterdropOpenDuration: getState("animations.waterdrop.open", 400)
+    readonly property int waterdropCloseDuration: getState("animations.waterdrop.close", 220)
+    readonly property int waterdropHandoffDuration: getState("animations.waterdrop.handoff", 140)
+    readonly property real waterdropOmegaY: getState("animations.waterdrop.omegaY", 10.4)
+    readonly property real waterdropZetaY: getState("animations.waterdrop.zetaY", 0.78)
+    readonly property real waterdropOmegaX: getState("animations.waterdrop.omegaX", 9.6)
+    readonly property real waterdropZetaX: getState("animations.waterdrop.zetaX", 0.78)
+    readonly property real waterdropBloomLag: getState("animations.waterdrop.bloomLag", 0.07)
+
+    // Lush slower waterdrop cadence reserved for the headerless Drop Shelf
+    readonly property int waterdropShelfOpenDuration: getState("animations.waterdrop.shelfOpen", 620)
+    readonly property int waterdropShelfCloseDuration: getState("animations.waterdrop.shelfClose", 320)
+    readonly property real waterdropShelfOmegaY: getState("animations.waterdrop.shelfOmegaY", 9.2)
+    readonly property real waterdropShelfZetaY: getState("animations.waterdrop.shelfZetaY", 0.74)
+    readonly property real waterdropShelfOmegaX: getState("animations.waterdrop.shelfOmegaX", 8.4)
+    readonly property real waterdropShelfZetaX: getState("animations.waterdrop.shelfZetaX", 0.71)
+    readonly property real waterdropShelfBloomLag: getState("animations.waterdrop.shelfBloomLag", 0.09)
+
     readonly property bool screenshotAnimations: getState("animations.screenshot", true)
 
     // ========================================================================

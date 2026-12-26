@@ -64,7 +64,7 @@ Scope {
 
     Timer {
         id: unloadTimer
-        interval: 350
+        interval: Config.waterdropCloseDuration + 80
         repeat: false
         onTriggered: {
             if (!OsdService.visible)
@@ -111,7 +111,47 @@ Scope {
                 return root.icons.volume_high;
             }
 
-            visible: OsdService.visible || content.opacity > 0.01
+            readonly property real cardTargetW: 360
+            readonly property real cardTargetH: 62
+            readonly property int surfacePadX: 6
+            readonly property int surfacePadY: 14
+
+            WaterdropMotion {
+                id: osdMotion
+                targetWidth: osdWindow.cardTargetW
+                targetHeight: osdWindow.cardTargetH
+                targetRadius: Config.radiusLarge
+                seedWidth: 72
+                seedHeight: 20
+                startY: -10
+                endY: 0
+
+                onGeometryTick: {
+                    if (typeof osdInputRegion.changed === "function")
+                        osdInputRegion.changed();
+                    if (typeof osdBlurRegion.changed === "function")
+                        osdBlurRegion.changed();
+                }
+            }
+
+            function _syncOsdAnim() {
+                if (OsdService.visible)
+                    osdMotion.open();
+                else
+                    osdMotion.close(false);
+            }
+
+            Connections {
+                target: OsdService
+                function onVisibleChanged() { osdWindow._syncOsdAnim(); }
+            }
+
+            Component.onCompleted: {
+                if (OsdService.visible)
+                    osdMotion.open();
+            }
+
+            visible: OsdService.visible || osdMotion.active
             screen: OsdService.anchorScreen ?? Quickshell.screens[0] ?? null
 
             anchors {
@@ -123,15 +163,17 @@ Scope {
                 const screenWidth = screen ? screen.width : 1920;
                 const screenOffsetX = screen ? screen.x : 0;
                 const localAnchorX = OsdService.anchor.x - screenOffsetX;
-                const targetX = OsdService.anchorScreen !== null ? localAnchorX - (content.width / 2) : (screenWidth - content.width - 16);
-                return Math.max(10, Math.min(screenWidth - content.width - 10, targetX));
+                const targetX = OsdService.anchorScreen !== null
+                    ? localAnchorX - (implicitWidth / 2)
+                    : (screenWidth - cardTargetW - surfacePadX - 16);
+                return Math.max(0, Math.min(screenWidth - implicitWidth, targetX));
             }
             margins.top: {
                 const screenHeight = screen ? screen.height : 1080;
                 const screenOffsetY = screen ? screen.y : 0;
                 const localAnchorY = OsdService.anchor.y - screenOffsetY;
                 const targetY = OsdService.anchorScreen !== null ? (localAnchorY + 8) : (Config.barHeight + 10);
-                return Math.max(Config.barHeight + 4, Math.min(screenHeight - content.height - 10, targetY));
+                return Math.max(Config.barHeight + 4, Math.min(screenHeight - implicitHeight - 10, targetY));
             }
 
             exclusionMode: ExclusionMode.Ignore
@@ -140,61 +182,49 @@ Scope {
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "qs_modules"
 
-            BackgroundEffect.blurRegion: Region {
-                x: content.x
-                y: content.y
-                width: content.width
-                height: content.height
-                radius: content.radius
+            mask: OsdService.visible ? osdInputRegion : osdEmptyRegion
+            Region { id: osdEmptyRegion }
+            Region {
+                id: osdInputRegion
+                item: content
             }
 
-            implicitWidth: content.width
-            implicitHeight: content.height
+            BackgroundEffect.blurRegion: osdMotion.blurVisible ? osdBlurRegion : null
+            Region {
+                id: osdBlurRegion
+                x: Math.max(0, Math.round(content.x))
+                y: Math.max(0, Math.round(content.y))
+                width: Math.max(1, Math.round(content.width))
+                height: Math.max(1, Math.round(content.height))
+                radius: Math.round(content.radius)
+            }
+
+            implicitWidth: cardTargetW + (surfacePadX * 2)
+            implicitHeight: cardTargetH + surfacePadY
             color: "transparent"
 
             Rectangle {
                 id: content
-                width: 360
-                height: 62
-                radius: Config.radiusLarge
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(parent.width, osdMotion.width)
+                height: osdMotion.height
+                y: osdMotion.y
+                radius: osdMotion.radius
                 color: Config.backgroundTransparentColor
                 border.width: 1
                 border.color: Qt.alpha(Config.textColor, 0.20)
-
-                opacity: OsdService.visible ? 1.0 : 0.0
-                y: OsdService.visible ? 0 : -10
-                scale: OsdService.visible ? 1.0 : 0.96
-
-                Behavior on opacity {
-                    NumberAnimation {
-                        duration: 250
-                        easing.type: Easing.OutQuint
-                    }
-                }
-
-                Behavior on y {
-                    NumberAnimation {
-                        duration: 280
-                        easing.type: Easing.OutQuint
-                    }
-                }
-
-                Behavior on scale {
-                    NumberAnimation {
-                        duration: 280
-                        easing.type: Easing.OutQuint
-                    }
-                }
+                opacity: osdMotion.opacity
+                clip: true
 
                 RowLayout {
-                    anchors {
-                        fill: parent
-                        leftMargin: 12
-                        rightMargin: 16
-                        topMargin: 10
-                        bottomMargin: 10
-                    }
+                    width: osdWindow.cardTargetW - 28
+                    height: osdWindow.cardTargetH - 20
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 10 + osdMotion.contentOffsetY
                     spacing: 10
+                    opacity: osdMotion.contentOpacity
+                    scale: osdMotion.contentScale
+                    transformOrigin: Item.Center
 
                     QsSlider {
                         id: osdSlider
