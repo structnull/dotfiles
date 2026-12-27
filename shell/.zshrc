@@ -57,14 +57,13 @@ export TRUEBROWSER="helium"
 export VIDEO="mpv"
 export IMAGE="imv"
 export OPENER="mimeopen"
-export LANG="en_US.UTF-8"
 export COLORTERM="truecolor"
 export MANPAGER="nvim +Man!"
 export BAT_THEME="base16-256"
 
 # export JAVA_HOME="/usr/lib/jvm/java-17-openjdk"
 export ANDROID_SDK_ROOT="$HOME/Android/Sdk"
-export CHROME_EXECUTABLE="/usr/bin/helium-browser"
+export CHROME_EXECUTABLE="${commands[helium]:-helium}"
 export XCURSOR_PATH="${XCURSOR_PATH:+$XCURSOR_PATH:}$HOME/.local/share/icons"
 
 add_path_front "$HOME/.local/bin"
@@ -414,7 +413,7 @@ alias grep='grep --color=auto'
 alias fgrep='fgrep --color=auto'
 alias egrep='egrep --color=auto'
 alias py='python3'
-alias paclist="pacman -Qq | sk --preview 'pacman -Qil {}' --layout=reverse --bind 'enter:execute(pacman -Qil {} | less)'"
+alias paclist="nix-store --query --requisites /run/current-system | sed 's|^/nix/store/[^-]*-||' | sort -u | sk --layout=reverse"
 alias zshrc='nvim ~/.zshrc'
 alias zplugs='nvim ~/.zsh_plugins.txt'
 alias reload='exec zsh'

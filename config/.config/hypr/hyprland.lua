@@ -275,8 +275,8 @@ hl.on("hyprland.start", function()
 	hl.exec_cmd("env MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=65536 qs")
 	hl.exec_cmd("vicinae server")
 -- 	hl.exec_cmd("nm-applet --indicator") -- NixOS: not installed
--- 	hl.exec_cmd("kdeconnectd") -- NixOS: not installed
--- 	hl.exec_cmd("kdeconnect-indicator") -- NixOS: not installed
+	hl.exec_cmd("kdeconnectd")
+	hl.exec_cmd("kdeconnect-indicator")
 	hl.exec_cmd("awww-daemon")
 	hl.exec_cmd("hypridle")
 	hl.exec_cmd("hyprctl setcursor rose-pine-hyprcursor 24")
