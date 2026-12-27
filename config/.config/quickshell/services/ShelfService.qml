@@ -352,60 +352,67 @@ Singleton {
     // STAT METADATA CHECKER (PRUNES DELETED FILES + DETECTS DIRECTORIES)
     // =========================================================================
 
+    property var _pendingStatPaths: []
+
     function _statPaths(paths: var) {
         if (!paths || paths.length === 0)
             return;
         if (statProc.running)
             statProc.running = false;
+        const list = [];
         const args = [
-            "python3", "-c",
-            "import os, json, sys\n" +
-            "out = {}\n" +
-            "for p in sys.argv[1:]:\n" +
-            "    try:\n" +
-            "        os.stat(p)\n" +
-            "        out[p] = {'exists': True, 'isDir': os.path.isdir(p)}\n" +
-            "    except OSError:\n" +
-            "        out[p] = {'exists': False}\n" +
-            "print(json.dumps(out))"
+            "sh", "-c",
+            "for p in \"$@\"; do if [ -d \"$p\" ]; then printf 'D\\n'; elif [ -e \"$p\" ]; then printf 'F\\n'; else printf 'M\\n'; fi; done",
+            "shelf-stat"
         ];
-        for (let i = 0; i < paths.length; i++)
-            args.push(String(paths[i]));
+        for (let i = 0; i < paths.length; i++) {
+            const s = String(paths[i]);
+            list.push(s);
+            args.push(s);
+        }
+        _pendingStatPaths = list;
         statProc.command = args;
         statProc.running = true;
     }
 
-    function _applyStatResults(rawJson: string) {
-        try {
-            const info = JSON.parse(rawJson);
-            if (!info || typeof info !== "object")
-                return;
-            let changed = false;
-            const next = [];
-            for (let i = 0; i < items.length; i++) {
-                const it = items[i];
-                const meta = info[it.path];
-                if (!meta) {
-                    next.push(it);
-                    continue;
-                }
-                if (!meta.exists) {
-                    changed = true;
-                    continue;
-                }
-                if (it.isDir !== !!meta.isDir) {
-                    next.push(_buildEntry(it.path, !!meta.isDir));
-                    changed = true;
-                } else {
-                    next.push(it);
-                }
+    function _applyStatResults(rawOut: string) {
+        const paths = _pendingStatPaths;
+        if (!paths || paths.length === 0)
+            return;
+        const lines = rawOut.trim().split(/\r?\n/);
+        if (lines.length !== paths.length)
+            return;
+        const info = {};
+        for (let i = 0; i < paths.length; i++) {
+            const code = lines[i];
+            info[paths[i]] = {
+                exists: code === "D" || code === "F",
+                isDir: code === "D"
+            };
+        }
+        let changed = false;
+        const next = [];
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            const meta = info[it.path];
+            if (!meta) {
+                next.push(it);
+                continue;
             }
-            if (changed) {
-                items = next;
-                _persistItems();
+            if (!meta.exists) {
+                changed = true;
+                continue;
             }
-        } catch (e) {
-            // Ignore malformed stat output
+            if (it.isDir !== !!meta.isDir) {
+                next.push(_buildEntry(it.path, !!meta.isDir));
+                changed = true;
+            } else {
+                next.push(it);
+            }
+        }
+        if (changed) {
+            items = next;
+            _persistItems();
         }
     }
 

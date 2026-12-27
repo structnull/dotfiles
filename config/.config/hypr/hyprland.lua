@@ -8,7 +8,7 @@ local env = {
 	MOZ_ENABLE_WAYLAND = "1",
 	QT_QPA_PLATFORM = "wayland;xcb",
 	QT_QPA_PLATFORMTHEME = "qt6ct",
-	QT_STYLE_OVERRIDE = "kvantum",
+	QT_QUICK_CONTROLS_STYLE = "org.kde.desktop",
 	GTK_USE_PORTAL = "1",
 	NIXOS_OZONE_WL = "1",
 	QT_AUTO_SCREEN_SCALE_FACTOR = "1",
@@ -270,7 +270,7 @@ hl.gesture({ fingers = 3, direction = "horizontal", action = "scroll_move" })
 hl.on("hyprland.start", function()
 	hl.exec_cmd("systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP")
 	hl.exec_cmd("dbus-update-activation-environment --systemd --all WAYLAND_DISPLAY XDG_CURRENT_DESKTOP")
-	hl.exec_cmd("systemctl --user import-environment QT_QPA_PLATFORMTHEME QT_STYLE_OVERRIDE")
+	hl.exec_cmd("systemctl --user import-environment QT_QPA_PLATFORMTHEME QT_QUICK_CONTROLS_STYLE")
 	hl.exec_cmd("systemctl --user start hyprland-session.target")
 	hl.exec_cmd("env MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=65536 qs")
 	hl.exec_cmd("vicinae server")

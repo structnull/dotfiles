@@ -1,5 +1,5 @@
 configuration {
-    font: "Product Sans 10";
+    font: "Figtree 10";
     show-icons: true;
     icon-theme: "Colloid-dark";
     fullscreen: false;
@@ -43,7 +43,7 @@ button {
 }
 
 entry {
-    font: "Product sans 12";
+    font: "Figtree 12";
     background-color: @transparent;
     text-color: #6e6a86;
     expand: true;
@@ -118,7 +118,7 @@ element-icon {
 }
 
 element-text {
-    font: "Product sans 11";
+    font: "Figtree 11";
     expand: true;
     horizontal-align: 0;
     vertical-align: 0.5;

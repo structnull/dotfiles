@@ -57,7 +57,7 @@ Singleton {
     // ========================================================================
     // TYPOGRAPHY
     // ========================================================================
-    readonly property string font: getState("typography.font", "Product Sans")
+    readonly property string font: getState("typography.font", "Figtree")
 
     readonly property int fontSizeSmall: getState("typography.sizeSmall", 12)
     readonly property int fontSizeNormal: getState("typography.sizeNormal", 14)
