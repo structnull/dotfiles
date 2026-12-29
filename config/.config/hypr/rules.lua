@@ -55,6 +55,7 @@ local config = {
         { name = "qs-polkit", blur = true, ignore_alpha = 0.25, animation = "fade", order = 12, match = { namespace = [[^(qs_polkit)$]] } },
         { name = "interactive", blur = true, blur_popups = true, animation = "popin", ignore_alpha = 0.0, dim_around = true, order = 10, match = { namespace = [[^(rofi|vicinae)$]] } },
         { name = "qs-modules", blur = true, blur_popups = true, ignore_alpha = 0.25, animation = "none", match = { namespace = [[^(qs_modules)$]] } },
+        { name = "qs-screenshot", blur = false, animation = "none", match = { namespace = [[^(qs_screenshot)$]] } },
         { name = "ui-persistent", blur = true, ignore_alpha = 0.25, animation = "none", match = { namespace = [[^(waybar|swaync-control-center|logout_dialog)$]] } },
         { name = "notifications", blur = true, ignore_alpha = 0.35, animation = "slide", match = { namespace = [[^(swaync-notification-window)$]] } },
         { name = "no-screen-share", no_screen_share = true, match = { namespace = [[^(vicinae|swaync-control-center)$]] } },

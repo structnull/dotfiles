@@ -191,32 +191,21 @@ Scope {
                 anchors.fill: parent
                 z: 20
 
-                function acceptsDrag(drag): bool {
-                    if (ShelfService.draggingOut)
-                        return false;
-                    if (drag.hasUrls || drag.hasText)
-                        return true;
-                    const fmts = drag.formats || [];
-                    for (let i = 0; i < fmts.length; i++) {
-                        if (fmts[i].indexOf("uri-list") !== -1 || fmts[i].indexOf("file") !== -1 || fmts[i].indexOf("text/plain") !== -1)
-                            return true;
-                    }
-                    return false;
-                }
-
                 onEntered: drag => {
-                    if (acceptsDrag(drag)) {
+                    if (ShelfService.acceptsDrag(drag)) {
                         ShelfService.setBarDragHover(true);
-                        drag.acceptProposedAction();
+                        ShelfService.acceptDragEvent(drag);
                     } else {
                         drag.accepted = false;
                     }
                 }
 
                 onPositionChanged: drag => {
-                    if (acceptsDrag(drag)) {
+                    if (ShelfService.acceptsDrag(drag)) {
                         ShelfService.setBarDragHover(true);
-                        drag.acceptProposedAction();
+                        ShelfService.acceptDragEvent(drag);
+                    } else {
+                        drag.accepted = false;
                     }
                 }
 
@@ -225,29 +214,7 @@ Scope {
                 }
 
                 onDropped: drop => {
-                    if (ShelfService.draggingOut) {
-                        drop.accepted = false;
-                        return;
-                    }
-                    if (drop.hasUrls && drop.urls.length > 0) {
-                        ShelfService.addDroppedUrls(drop.urls);
-                        drop.acceptProposedAction();
-                        return;
-                    }
-                    const uriList = typeof drop.getDataAsString === "function"
-                        ? drop.getDataAsString("text/uri-list")
-                        : "";
-                    if (uriList && uriList.trim().length > 0) {
-                        ShelfService.addDroppedText(uriList);
-                        drop.acceptProposedAction();
-                        return;
-                    }
-                    if (drop.hasText) {
-                        ShelfService.addDroppedText(drop.text);
-                        drop.acceptProposedAction();
-                        return;
-                    }
-                    ShelfService.setBarDragHover(false);
+                    ShelfService.handleDrop(drop);
                 }
             }
         }

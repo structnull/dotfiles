@@ -7,8 +7,11 @@
         "secondary": "{{colors.secondary.dark.hex}}",
         "onSecondary": "{{colors.on_secondary.dark.hex}}",
         "secondaryContainer": "{{colors.secondary_container.dark.hex}}",
+        "onSecondaryContainer": "{{colors.on_secondary_container.dark.hex}}",
         "tertiary": "{{colors.tertiary.dark.hex}}",
+        "onTertiary": "{{colors.on_tertiary.dark.hex}}",
         "tertiaryContainer": "{{colors.tertiary_container.dark.hex}}",
+        "onTertiaryContainer": "{{colors.on_tertiary_container.dark.hex}}",
         "surface": "{{colors.surface.dark.hex}}",
         "surfaceDim": "{{colors.surface_dim.dark.hex}}",
         "surfaceContainer": "{{colors.surface_container.dark.hex}}",
@@ -20,7 +23,8 @@
         "outline": "{{colors.outline.dark.hex}}",
         "outlineVariant": "{{colors.outline_variant.dark.hex}}",
         "error": "{{colors.error.dark.hex}}",
-        "background": "{{colors.background.dark.hex}}"
+        "background": "{{colors.background.dark.hex}}",
+        "sourceColor": "{{colors.source_color.dark.hex}}"
     },
     "light": {
         "primary": "{{colors.primary.light.hex}}",
@@ -30,8 +34,11 @@
         "secondary": "{{colors.secondary.light.hex}}",
         "onSecondary": "{{colors.on_secondary.light.hex}}",
         "secondaryContainer": "{{colors.secondary_container.light.hex}}",
+        "onSecondaryContainer": "{{colors.on_secondary_container.light.hex}}",
         "tertiary": "{{colors.tertiary.light.hex}}",
+        "onTertiary": "{{colors.on_tertiary.light.hex}}",
         "tertiaryContainer": "{{colors.tertiary_container.light.hex}}",
+        "onTertiaryContainer": "{{colors.on_tertiary_container.light.hex}}",
         "surface": "{{colors.surface.light.hex}}",
         "surfaceDim": "{{colors.surface_dim.light.hex}}",
         "surfaceContainer": "{{colors.surface_container.light.hex}}",
@@ -43,6 +50,7 @@
         "outline": "{{colors.outline.light.hex}}",
         "outlineVariant": "{{colors.outline_variant.light.hex}}",
         "error": "{{colors.error.light.hex}}",
-        "background": "{{colors.background.light.hex}}"
+        "background": "{{colors.background.light.hex}}",
+        "sourceColor": "{{colors.source_color.light.hex}}"
     }
 }

@@ -90,6 +90,163 @@ Singleton {
         }
     }
 
+    function _clearDragHoverState() {
+        hoverBridgeTimer.stop();
+        dragLeaveTimer.stop();
+        barDragHovering = false;
+        cardDragHovering = false;
+        dragHovering = false;
+    }
+
+    function acceptsDrag(drag): bool {
+        if (!drag || draggingOut)
+            return false;
+        if (drag.hasUrls)
+            return true;
+        const fmts = drag.formats || [];
+        for (let i = 0; i < fmts.length; i++) {
+            const f = String(fmts[i] || "").toLowerCase();
+            if (f.indexOf("uri-list") !== -1
+                || f.indexOf("urilist") !== -1
+                || f.indexOf("copied-files") !== -1
+                || f === "codefiles"
+                || f === "resourceurls") {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function acceptDragEvent(drag) {
+        if (!drag)
+            return;
+        if ((drag.supportedActions & Qt.CopyAction) !== 0)
+            drag.accept(Qt.CopyAction);
+        else
+            drag.acceptProposedAction();
+    }
+
+    function _parseJsonPaths(raw: string): var {
+        if (!raw || !raw.trim())
+            return [];
+        try {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed))
+                return parsed.map(v => String(v || ""));
+        } catch (e) {
+            // Fall through to line-based parsing
+        }
+        return raw.split(/\r?\n/);
+    }
+
+    function _extractPathsFromDrop(drop): var {
+        const rawList = [];
+        if (!drop)
+            return rawList;
+
+        if (drop.hasUrls && drop.urls && drop.urls.length > 0) {
+            for (let i = 0; i < drop.urls.length; i++)
+                rawList.push(String(drop.urls[i]));
+        }
+
+        if (typeof drop.getDataAsString === "function") {
+            const fmts = drop.formats || [];
+            const seenFmt = {};
+            for (let i = 0; i < fmts.length; i++) {
+                const fmt = String(fmts[i] || "");
+                const lower = fmt.toLowerCase();
+                if (seenFmt[lower])
+                    continue;
+                if (lower.indexOf("uri-list") !== -1
+                    || lower.indexOf("urilist") !== -1
+                    || lower.indexOf("copied-files") !== -1) {
+                    seenFmt[lower] = true;
+                    const data = drop.getDataAsString(fmt);
+                    if (data && data.trim().length > 0) {
+                        const lines = data.split(/\r?\n/);
+                        for (let j = 0; j < lines.length; j++)
+                            rawList.push(lines[j]);
+                    }
+                } else if (lower === "resourceurls" || lower === "codefiles") {
+                    seenFmt[lower] = true;
+                    const data = drop.getDataAsString(fmt);
+                    const parsed = _parseJsonPaths(data);
+                    for (let j = 0; j < parsed.length; j++)
+                        rawList.push(parsed[j]);
+                }
+            }
+
+            if (rawList.length === 0) {
+                const uriList = drop.getDataAsString("text/uri-list");
+                if (uriList && uriList.trim().length > 0) {
+                    const lines = uriList.split(/\r?\n/);
+                    for (let j = 0; j < lines.length; j++)
+                        rawList.push(lines[j]);
+                }
+            }
+        }
+
+        const decoded = [];
+        const seenPath = {};
+        for (let i = 0; i < rawList.length; i++) {
+            const p = _decodeFileUrl(rawList[i]);
+            if (p && !seenPath[p]) {
+                seenPath[p] = true;
+                decoded.push(p);
+            }
+        }
+
+        if (decoded.length === 0 && drop.hasText && drop.text) {
+            const textLines = String(drop.text).split(/\r?\n/);
+            for (let i = 0; i < textLines.length; i++) {
+                const p = _decodeFileUrl(textLines[i]);
+                if (p && !seenPath[p]) {
+                    seenPath[p] = true;
+                    decoded.push(p);
+                }
+            }
+        }
+
+        return decoded;
+    }
+
+    function handleDrop(drop): bool {
+        if (!drop || draggingOut) {
+            if (drop)
+                drop.accepted = false;
+            return false;
+        }
+
+        const paths = _extractPathsFromDrop(drop);
+        const added = paths.length > 0 ? addPaths(paths) : 0;
+
+        if (added > 0) {
+            acceptDragEvent(drop);
+            return true;
+        }
+
+        // Always clear drag-hover state on drop (Qt does not emit onExited after onDropped).
+        _clearDragHoverState();
+
+        // If dropped path(s) are already staged on the shelf, keep shelf open cleanly.
+        if (paths.length > 0 && items.length > 0) {
+            for (let i = 0; i < paths.length; i++) {
+                for (let j = 0; j < items.length; j++) {
+                    if (items[j].path === paths[i]) {
+                        openedByDrag = false;
+                        acceptDragEvent(drop);
+                        return true;
+                    }
+                }
+            }
+        }
+
+        drop.accepted = false;
+        if (items.length === 0)
+            hide();
+        return false;
+    }
+
     // =========================================================================
     // ITEM MANAGEMENT
     // =========================================================================
@@ -102,19 +259,38 @@ Singleton {
         if (!raw)
             return "";
         let str = String(raw).trim();
-        if (!str)
+        if (!str || str.startsWith("#"))
             return "";
-        if (str.startsWith("file://localhost/"))
+        if (str.length >= 2 && ((str.startsWith("\"") && str.endsWith("\"")) || (str.startsWith("'") && str.endsWith("'"))))
+            str = str.slice(1, -1).trim();
+        if (str.startsWith("file://localhost/")) {
             str = str.slice("file://localhost".length);
-        else if (str.startsWith("file://"))
+        } else if (str.startsWith("file:///")) {
             str = str.slice("file://".length);
-        else if (!str.startsWith("/"))
+        } else if (str.startsWith("file://")) {
+            const rest = str.slice("file://".length);
+            const slashIdx = rest.indexOf("/");
+            if (slashIdx <= 0)
+                return "";
+            if (rest.slice(0, slashIdx).toLowerCase() !== "localhost")
+                return "";
+            str = rest.slice(slashIdx);
+        } else if (str.startsWith("desktop:/")) {
+            const home = Quickshell.env("HOME");
+            if (!home)
+                return "";
+            const rel = str.replace(/^desktop:\/+/, "");
+            str = rel ? (home + "/Desktop/" + rel) : (home + "/Desktop");
+        } else if (!str.startsWith("/") || str.startsWith("//")) {
             return "";
+        }
         try {
             str = decodeURIComponent(str);
         } catch (e) {
             // Keep raw string if malformed percent encoding
         }
+        if (!str.startsWith("/"))
+            return "";
         if (str.length > 1 && str.endsWith("/"))
             str = str.slice(0, -1);
         return str;
@@ -210,9 +386,9 @@ Singleton {
         };
     }
 
-    function addPaths(rawPaths: var) {
+    function addPaths(rawPaths: var): int {
         if (!rawPaths || rawPaths.length === 0)
-            return;
+            return 0;
 
         const next = items.slice();
         let addedCount = 0;
@@ -236,32 +412,44 @@ Singleton {
             }
         }
 
-        hoverBridgeTimer.stop();
-        dragLeaveTimer.stop();
-        barDragHovering = false;
-        cardDragHovering = false;
-        dragHovering = false;
-        openedByDrag = false;
-        overlayLoaded = true;
-        overlayVisible = true;
-
         if (addedCount > 0) {
+            _clearDragHoverState();
+            openedByDrag = false;
+            overlayLoaded = true;
+            overlayVisible = true;
             items = next;
             _persistItems();
             _statPaths(newlyAdded);
         }
+
+        return addedCount;
     }
 
-    function addDroppedUrls(urls: var) {
-        addPaths(urls);
+    function addDroppedUrls(urls: var): int {
+        const added = addPaths(urls);
+        if (added === 0) {
+            _clearDragHoverState();
+            if (items.length === 0)
+                hide();
+        }
+        return added;
     }
 
-    function addDroppedText(text: string) {
-        if (!text)
-            return;
-        const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.startsWith("file://") || l.startsWith("/"));
-        if (lines.length > 0)
-            addPaths(lines);
+    function addDroppedText(text: string): int {
+        if (!text) {
+            _clearDragHoverState();
+            if (items.length === 0)
+                hide();
+            return 0;
+        }
+        const lines = text.split(/\r?\n/).map(l => _decodeFileUrl(l)).filter(p => p.length > 0);
+        const added = lines.length > 0 ? addPaths(lines) : 0;
+        if (added === 0) {
+            _clearDragHoverState();
+            if (items.length === 0)
+                hide();
+        }
+        return added;
     }
 
     function removeItem(path: string) {
@@ -379,12 +567,17 @@ Singleton {
         const paths = _pendingStatPaths;
         if (!paths || paths.length === 0)
             return;
-        const lines = rawOut.trim().split(/\r?\n/);
+        const trimmed = String(rawOut || "").trim();
+        if (!trimmed)
+            return;
+        const lines = trimmed.split(/\r?\n/);
         if (lines.length !== paths.length)
             return;
         const info = {};
         for (let i = 0; i < paths.length; i++) {
             const code = lines[i];
+            if (code !== "D" && code !== "F" && code !== "M")
+                continue;
             info[paths[i]] = {
                 exists: code === "D" || code === "F",
                 isDir: code === "D"
@@ -413,6 +606,8 @@ Singleton {
         if (changed) {
             items = next;
             _persistItems();
+            if (items.length === 0 && overlayVisible && !isDropActive)
+                hide();
         }
     }
 

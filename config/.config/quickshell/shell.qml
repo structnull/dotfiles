@@ -138,6 +138,14 @@ ShellRoot {
         function generateFromColor(hex: string): void {
             ThemeService.generateFromColor(hex);
         }
+
+        function setScheme(scheme: string): void {
+            ThemeService.setScheme(scheme);
+        }
+
+        function cycleScheme(): void {
+            ThemeService.cycleScheme();
+        }
     }
 
     IpcHandler {
@@ -177,6 +185,18 @@ ShellRoot {
         function add(path: string): void { ShelfService.addPaths([path]); }
     }
 
+    IpcHandler {
+        target: "screenshot"
+
+        function region(): void { ScreenshotService.start("copy"); }
+        function ocr(): void { ScreenshotService.start("ocr"); }
+        function screen(): void { ScreenshotService.captureScreen(); }
+        function save(): void { ScreenshotService.start("copysave"); }
+        function shelf(): void { ScreenshotService.start("shelf"); }
+        function toggle(): void { ScreenshotService.toggle("copy"); }
+        function cancel(): void { ScreenshotService.cancel(); }
+    }
+
     // =========================================================================
     // UI COMPONENTS - LAZY LOADING
     // =========================================================================
@@ -212,5 +232,11 @@ ShellRoot {
         id: shelfLoader
         active: ShelfService.overlayLoaded
         source: "./modules/shelf/ShelfOverlay.qml"
+    }
+    // Frozen-Screen Region & Window Screenshot Overlay
+    LazyLoader {
+        id: screenshotLoader
+        active: ScreenshotService.overlayLoaded
+        source: "./modules/screenshot/ScreenshotOverlay.qml"
     }
 }

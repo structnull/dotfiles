@@ -114,9 +114,9 @@ local binds = {
     { MS .. " + R", hl.dsp.force_renderer_reload() },
 
     -- Screenshots, Recording & Scripts
-    { MS .. " + S", cmd("~/.scripts/grim_ocr.sh") },
-    { SS .. " + S", cmd("~/.scripts/ss.sh") },
-    { "Print", cmd("~/.scripts/grimblast.sh --notify copysave"), { submap_universal = true } },
+    { MS .. " + S", cmd("qs ipc call screenshot ocr") },
+    { SS .. " + S", cmd("qs ipc call screenshot region") },
+    { "Print", cmd("qs ipc call screenshot screen"), { submap_universal = true } },
     { SC .. " + R", cmd("~/.scripts/record-screen.sh") },
     { SC .. " + P", cmd("~/.scripts/dec.sh") },
     { SS .. " + P", cmd("~/.scripts/wf-freeze.sh -a") },
