@@ -47,7 +47,7 @@ Singleton {
             break;
         case "logout":
             actionProcess.exec(["sh", "-c",
-                "if [ -n \"$HYPRLAND_INSTANCE_SIGNATURE\" ] && command -v hyprshutdown >/dev/null; then exec hyprshutdown; fi; if [ -n \"$XDG_SESSION_ID\" ]; then exec loginctl terminate-session \"$XDG_SESSION_ID\"; fi; echo 'No graphical session ID is available.' >&2; exit 1"]);
+                "if [ -n \"$HYPRLAND_INSTANCE_SIGNATURE\" ]; then if command -v hyprshutdown >/dev/null; then exec hyprshutdown; fi; if command -v hyprctl >/dev/null; then exec hyprctl dispatch exit; fi; fi; if [ -n \"$XDG_SESSION_ID\" ]; then exec loginctl terminate-session \"$XDG_SESSION_ID\"; fi; echo 'No graphical session ID is available.' >&2; exit 1"]);
             break;
         }
     }
