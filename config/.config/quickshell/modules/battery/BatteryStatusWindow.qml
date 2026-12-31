@@ -595,10 +595,6 @@ QsPopupWindow {
                             Layout.fillHeight: true
                             opacity: anyHovered && !isHovered ? 0.42 : 1.0
 
-                            Behavior on opacity {
-                                NumberAnimation { duration: Config.animDurationShort }
-                            }
-
                             // Slim bar rising from baseline (zero background slot box)
                             Rectangle {
                                 visible: barColumn.bucket.hasData
@@ -617,25 +613,24 @@ QsPopupWindow {
                                     return Qt.alpha(Config.textColor, 0.78);
                                 }
 
-                                Behavior on color {
-                                    ColorAnimation { duration: Config.animDurationShort }
-                                }
                                 Behavior on height {
                                     NumberAnimation { duration: Config.animDuration; easing.type: Easing.OutCubic }
                                 }
                             }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                onEntered: root.hoveredBarIndex = barColumn.index
-                                onExited: {
-                                    if (root.hoveredBarIndex === barColumn.index)
-                                        root.hoveredBarIndex = -1;
-                                }
-                            }
                         }
                     }
+                }
+
+                // Single shared hover tracker replaces 24 per-bar MouseArea QObjects
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onPositionChanged: mouse => {
+                        if (width <= 0)
+                            return;
+                        root.hoveredBarIndex = Math.max(0, Math.min(23, Math.floor((mouse.x / width) * 24)));
+                    }
+                    onExited: root.hoveredBarIndex = -1
                 }
             }
 

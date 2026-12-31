@@ -70,16 +70,45 @@ Singleton {
             scanDevice.scannerEnabled = false;
     }
 
-    readonly property var liveDevices: Array.from(Networking.devices.values)
-    readonly property var liveWifiDevice: liveDevices.find(device => device.type === DeviceType.Wifi) ?? null
-    readonly property var liveEthernetDevice: liveDevices.find(device => device.type === DeviceType.Wired && (device.connected || (device.network?.connected ?? false))) ?? (liveDevices.find(device => device.type === DeviceType.Wired) ?? null)
-    readonly property var liveWifiNetworks: liveWifiDevice && liveWifiDevice.networks ? Array.from(liveWifiDevice.networks.values) : []
-    readonly property var liveActiveNetwork: liveWifiNetworks.find(network => network.connected) ?? null
+    readonly property var liveWifiDevice: {
+        const vals = Networking.devices?.values ?? [];
+        for (let i = 0; i < vals.length; ++i) {
+            if (vals[i]?.type === DeviceType.Wifi)
+                return vals[i];
+        }
+        return null;
+    }
+    readonly property var liveEthernetDevice: {
+        const vals = Networking.devices?.values ?? [];
+        let fallback = null;
+        for (let i = 0; i < vals.length; ++i) {
+            const dev = vals[i];
+            if (dev?.type !== DeviceType.Wired)
+                continue;
+            if (dev.connected || (dev.network?.connected ?? false))
+                return dev;
+            if (!fallback)
+                fallback = dev;
+        }
+        return fallback;
+    }
+    readonly property var liveWifiNetworks: (wifiViews > 0 || pendingNetwork !== null) && liveWifiDevice && liveWifiDevice.networks
+        ? Array.from(liveWifiDevice.networks.values)
+        : []
+    readonly property var liveActiveNetwork: {
+        const nets = liveWifiDevice?.networks?.values ?? [];
+        for (let i = 0; i < nets.length; ++i) {
+            if (nets[i]?.connected)
+                return nets[i];
+        }
+        return null;
+    }
 
     readonly property bool wifiEnabled: Networking.wifiEnabled
     readonly property bool wifiHardwareEnabled: Networking.wifiHardwareEnabled
     readonly property bool wifiConnected: (liveWifiDevice?.connected ?? false) || liveActiveNetwork !== null
-    readonly property bool ethernetConnected: liveDevices.some(device => device.type === DeviceType.Wired && (device.connected || (device.network?.connected ?? false)))
+    readonly property bool ethernetConnected: liveEthernetDevice !== null
+        && (liveEthernetDevice.connected || (liveEthernetDevice.network?.connected ?? false))
     readonly property string ethernetInterface: liveEthernetDevice?.name ?? ""
     readonly property var activeNetwork: liveActiveNetwork
     readonly property bool scanning: liveWifiDevice?.scannerEnabled ?? false

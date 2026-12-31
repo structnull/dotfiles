@@ -497,9 +497,6 @@ QsPopupWindow {
                                                 easing.type: Easing.OutCubic
                                             }
                                         }
-                                        Behavior on color {
-                                            ColorAnimation { duration: Config.animDurationShort }
-                                        }
                                     }
                                 }
                             }

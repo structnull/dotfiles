@@ -70,6 +70,7 @@ Singleton {
     FileView {
         id: defaultsFile
         path: root.defaultsPath
+        preload: false
         blockLoading: true
         printErrors: false
     }
@@ -205,6 +206,8 @@ Singleton {
             }
         }
         stateFile.blockLoading = false;
+        defaultsFile.path = "";
+        legacyFile.path = "";
         isLoading = false;
         _initialized = true;
         stateLoaded();

@@ -100,7 +100,11 @@ PopupWindow {
         morphTargetEnabled: root._morphEnabled
         morphDuration: Config.animMorph - 40
 
-        onGeometryTick: root._syncRegions()
+        onGeometryTick: root._syncRegions(motion.settled)
+        onSettledChanged: {
+            if (settled)
+                root._syncRegions(true);
+        }
         onClosed: {
             root.visible = false;
             root.menuStack = [];
@@ -108,8 +112,8 @@ PopupWindow {
         }
     }
 
-    function _syncRegions() {
-        if (typeof inputMaskRegion.changed === "function")
+    function _syncRegions(syncInput: bool) {
+        if (syncInput && typeof inputMaskRegion.changed === "function")
             inputMaskRegion.changed();
         if (typeof blurMaskRegion.changed === "function")
             blurMaskRegion.changed();

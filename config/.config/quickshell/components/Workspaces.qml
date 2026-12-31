@@ -135,10 +135,7 @@ Item {
 
                         HoverHandler {
                             id: workspaceHover
-                            cursorShape: {
-                                if (!workspaceItem.isActive)
-                                    return Qt.PointingHandCursor;
-                            }
+                            cursorShape: workspaceItem.isActive ? Qt.ArrowCursor : Qt.PointingHandCursor
                         }
                     }
                 }

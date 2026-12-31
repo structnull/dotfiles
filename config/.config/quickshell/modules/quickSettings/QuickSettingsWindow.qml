@@ -11,7 +11,7 @@ QsPopupWindow {
     id: root
 
     popupWidth: 400
-    popupMaxHeight: 520
+    popupMaxHeight: 640
     anchorSide: "right"
     contentImplicitHeight: pageStack.activeContentHeight
     readonly property bool wifiView: visible && (pageStack.currentIndex === 1 || pageStack.currentIndex === 2)

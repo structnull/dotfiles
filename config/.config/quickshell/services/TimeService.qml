@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.services
 
 Singleton {
     id: root
@@ -85,19 +86,12 @@ Singleton {
             }
             root.timerRemainingSeconds = 0;
             root.timerRunning = false;
-            timerDoneNotify.running = true;
+            NotificationService.postInternal({
+                appName: "Timer",
+                summary: "Timer finished",
+                body: "Your countdown has completed."
+            });
         }
-    }
-
-    Process {
-        id: timerDoneNotify
-        command: [
-            "notify-send",
-            "-a",
-            "Timer",
-            "Timer finished",
-            "Your countdown has completed."
-        ]
     }
 
     function resync(): void {

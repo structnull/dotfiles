@@ -10,11 +10,53 @@ Singleton {
 
     property bool selectorVisible: false
     property string current: StateService.get("wallpaper.current", "")
+    property string imageDirs: Quickshell.env("HOME") + "/Pictures/wallpapers"
+
+    // Cached wallpaper library index (avoids re-scanning & regex-parsing 1,400+ files on every open)
+    property var cachedImages: []
+    property bool cacheReady: false
+    property string _lastRawPaths: ""
 
     property string _applyingPath: ""
     property string _pendingPath: ""
     property string _palettePath: ""
     property string error: ""
+
+    function refreshLibrary() {
+        if (scanLibraryProc.running)
+            return;
+        scanLibraryProc.exec([
+            "bash", "-c",
+            "while IFS= read -r dir; do [[ -n $dir && -d $dir ]] && find -L \"$dir\" -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.bmp' -o -iname '*.webp' \\) -print0; done <<< \"$1\" | sort -zu",
+            "wallpaper-picker", root.imageDirs
+        ]);
+    }
+
+    function _applyScanOutput(rawPaths: string) {
+        if (cacheReady && rawPaths === _lastRawPaths)
+            return;
+        _lastRawPaths = rawPaths;
+        const directory = root.imageDirs.replace(/\/+$/, "") + "/";
+        const list = rawPaths.split("\0");
+        const parsed = [];
+        for (let i = 0; i < list.length; ++i) {
+            const path = list[i];
+            if (!path)
+                continue;
+            const relativePath = path.startsWith(directory) ? path.slice(directory.length) : path;
+            const label = relativePath.replace(/\.[^/.]+$/, "").replace(/\//g, " / ")
+                .replace(/[-_]+/g, " ").replace(/\b\w/g, match => match.toUpperCase());
+            parsed.push({
+                path: path,
+                url: "file://" + path.split("/").map(encodeURIComponent).join("/"),
+                label: label,
+                searchPath: relativePath.toLowerCase(),
+                searchLabel: label.toLowerCase()
+            });
+        }
+        cachedImages = parsed;
+        cacheReady = true;
+    }
 
     function set(path: string) {
         if (!path)
@@ -60,6 +102,7 @@ Singleton {
 
     function show() {
         selectorVisible = true;
+        refreshLibrary();
     }
 
     function hide() {
@@ -67,7 +110,10 @@ Singleton {
     }
 
     function toggle() {
-        selectorVisible = !selectorVisible;
+        if (selectorVisible)
+            hide();
+        else
+            show();
     }
 
     Connections {
@@ -75,6 +121,13 @@ Singleton {
 
         function onStateLoaded() {
             root.current = StateService.get("wallpaper.current", "");
+        }
+    }
+
+    Process {
+        id: scanLibraryProc
+        stdout: StdioCollector {
+            onStreamFinished: root._applyScanOutput(text)
         }
     }
 

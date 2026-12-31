@@ -530,7 +530,6 @@ Singleton {
     }
 
     function _applyProcStat(data) {
-        const lines = data.split("\n");
         const nextTotals = [];
         const nextIdles = [];
         const nextUsages = [];
@@ -538,11 +537,19 @@ Singleton {
         const prevIdles = internal.prevCoreIdles;
         const prevUsages = internal.cpuCoreUsages;
         let hasPrevCores = false;
+        let pos = 0;
+        const len = data.length;
 
-        for (let i = 0; i < lines.length; ++i) {
-            const line = lines[i].trim();
+        // Parse only leading cpu/cpuN lines, skipping the multi-KB intr/softirq tail.
+        while (pos < len) {
+            let nl = data.indexOf("\n", pos);
+            if (nl < 0)
+                nl = len;
+            const line = data.slice(pos, nl).trim();
+            pos = nl + 1;
+
             if (!line.startsWith("cpu")) {
-                if (i > 0)
+                if (nextTotals.length > 0 || internal.prevTotal > 0)
                     break;
                 continue;
             }
@@ -653,12 +660,12 @@ Singleton {
 
     function _readCpuStats() {
         cpuFile.reload();
-        memFile.reload();
         if (cpuTempPath !== "")
             cpuTempFile.reload();
     }
 
     function _readCoreStats() {
+        memFile.reload();
         loadAvgFile.reload();
         networkFile.reload();
     }
@@ -835,27 +842,29 @@ Singleton {
             "split(substr(line,r+2),f,\" \"); ticks=f[12]+f[13]; rssKb=int((f[22]*pg)/1024); " +
             "if(rssKb>0) printf \"%s\\t%s\\t%d\\t%d\\n\", pid, comm, ticks, rssKb } }' /proc/[0-9]*/stat 2>/dev/null"
         ]
-        stdout: SplitParser {
-            onRead: line => {
+        stdout: StdioCollector {
+            onStreamFinished: {
                 if (!root.active || !root.procsActive)
                     return;
-                const parts = line.split("\t");
-                if (parts[0] === "META") {
-                    internal.currentProcUptimeSec = parseFloat(parts[1]) || 0;
-                    return;
+                const lines = text.split("\n");
+                for (let i = 0; i < lines.length; ++i) {
+                    const line = lines[i];
+                    if (!line)
+                        continue;
+                    const parts = line.split("\t");
+                    if (parts[0] === "META") {
+                        internal.currentProcUptimeSec = parseFloat(parts[1]) || 0;
+                        continue;
+                    }
+                    if (parts.length < 4)
+                        continue;
+                    internal.procBuffer.push({
+                        pid: parts[0],
+                        name: parts[1].trim(),
+                        ticks: parseInt(parts[2], 10) || 0,
+                        rssKb: parseInt(parts[3], 10) || 0
+                    });
                 }
-                if (parts.length < 4)
-                    return;
-                const pid = parts[0];
-                const name = parts[1].trim();
-                const ticks = parseInt(parts[2], 10) || 0;
-                const rssKb = parseInt(parts[3], 10) || 0;
-                internal.procBuffer.push({
-                    pid: pid,
-                    name: name,
-                    ticks: ticks,
-                    rssKb: rssKb
-                });
             }
         }
         onExited: {

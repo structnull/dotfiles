@@ -263,7 +263,7 @@ hl.device({
 -- Gestures
 hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace" })
 hl.gesture({ fingers = 4, direction = "down", mods = "ALT", action = "close" })
--- Scrolling layout only: pan the tape with a four-finger swipe.
+-- Scrolling layout only: pan the tape with a three-finger swipe.
 hl.gesture({ fingers = 3, direction = "horizontal", action = "scroll_move" })
 
 -- Autostart

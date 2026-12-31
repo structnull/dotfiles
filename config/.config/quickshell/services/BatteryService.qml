@@ -10,6 +10,19 @@ Singleton {
     id: root
 
     readonly property var mainBattery: UPower.displayDevice
+    readonly property var physicalBattery: {
+        const devs = UPower.devices?.values ?? [];
+        for (let i = 0; i < devs.length; ++i) {
+            if (devs[i] && devs[i].isLaptopBattery && devs[i].nativePath)
+                return devs[i];
+        }
+        return null;
+    }
+    readonly property string batteryNativePath: physicalBattery?.nativePath ?? ""
+    readonly property string sysfsDir: batteryNativePath !== "" ? ("/sys/class/power_supply/" + batteryNativePath) : ""
+    readonly property string upowerObjectPath: batteryNativePath !== ""
+        ? ("/org/freedesktop/UPower/devices/battery_" + batteryNativePath)
+        : ""
     readonly property bool hasBattery: (mainBattery && mainBattery.ready && mainBattery.isLaptopBattery && (mainBattery.isPresent ?? true)) === true
     readonly property int historyWindowMinutes: Math.max(1, Math.round((internal.maxHistoryPoints * internal.sampleIntervalMs) / 60000))
 
@@ -115,10 +128,97 @@ Singleton {
     }
 
     function refreshDetails() {
-        if (!hasBattery || detailsProc.running)
+        if (!hasBattery)
             return;
-        internal.resetParseBuffer();
-        detailsProc.running = true;
+        if (sysfsDir !== "") {
+            sysfsUeventFile.reload();
+            sysfsEndThreshFile.reload();
+            sysfsStartThreshFile.reload();
+        }
+        if (upowerObjectPath !== "" && !historyProc.running) {
+            historyProc.command = [
+                "gdbus", "call", "--system",
+                "--dest", "org.freedesktop.UPower",
+                "--object-path", upowerObjectPath,
+                "--method", "org.freedesktop.UPower.Device.GetHistory",
+                "charge", "86400", "1000"
+            ];
+            historyProc.running = true;
+        }
+    }
+
+    function _parseSysfsUevent(raw: string) {
+        if (!raw)
+            return;
+        const kv = {};
+        const lines = raw.split("\n");
+        for (let i = 0; i < lines.length; ++i) {
+            const line = lines[i];
+            const eq = line.indexOf("=");
+            if (eq > 0)
+                kv[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
+        }
+
+        const vNowUv = parseFloat(kv["POWER_SUPPLY_VOLTAGE_NOW"]);
+        const vMinUv = parseFloat(kv["POWER_SUPPLY_VOLTAGE_MIN_DESIGN"]);
+        if (Number.isFinite(vNowUv) && vNowUv > 0)
+            internal.voltageV = vNowUv / 1e6;
+
+        const designV = (Number.isFinite(vMinUv) && vMinUv > 0)
+            ? (vMinUv / 1e6)
+            : ((Number.isFinite(vNowUv) && vNowUv > 0) ? (vNowUv / 1e6) : 0);
+
+        const eDesignUwh = parseFloat(kv["POWER_SUPPLY_ENERGY_FULL_DESIGN"]);
+        const eFullUwh = parseFloat(kv["POWER_SUPPLY_ENERGY_FULL"]);
+        const eNowUwh = parseFloat(kv["POWER_SUPPLY_ENERGY_NOW"]);
+
+        if (Number.isFinite(eDesignUwh) && eDesignUwh > 0) {
+            internal.energyFullDesignWh = eDesignUwh / 1e6;
+        } else {
+            const cDesignUah = parseFloat(kv["POWER_SUPPLY_CHARGE_FULL_DESIGN"]);
+            if (Number.isFinite(cDesignUah) && cDesignUah > 0 && designV > 0)
+                internal.energyFullDesignWh = (cDesignUah / 1e6) * designV;
+        }
+
+        if (Number.isFinite(eFullUwh) && eFullUwh > 0) {
+            internal.energyFullWh = eFullUwh / 1e6;
+        } else {
+            const cFullUah = parseFloat(kv["POWER_SUPPLY_CHARGE_FULL"]);
+            if (Number.isFinite(cFullUah) && cFullUah > 0 && designV > 0)
+                internal.energyFullWh = (cFullUah / 1e6) * designV;
+        }
+
+        if (Number.isFinite(eNowUwh) && eNowUwh > 0) {
+            internal.energyNowWh = eNowUwh / 1e6;
+        } else {
+            const cNowUah = parseFloat(kv["POWER_SUPPLY_CHARGE_NOW"]);
+            if (Number.isFinite(cNowUah) && cNowUah > 0 && designV > 0)
+                internal.energyNowWh = (cNowUah / 1e6) * designV;
+        }
+
+        const cycles = parseInt(kv["POWER_SUPPLY_CYCLE_COUNT"], 10);
+        if (Number.isFinite(cycles) && cycles >= 0)
+            internal.cycleCount = cycles;
+
+        if (internal.healthPercent <= 0 && root.energyFullWh > 0 && internal.energyFullDesignWh > 0)
+            internal.healthPercent = Math.round((root.energyFullWh / internal.energyFullDesignWh) * 100);
+
+        root.detailsChanged();
+    }
+
+    function _parseHistoryOutput(raw: string) {
+        const pts = [];
+        const re = /\((?:uint32\s+)?(\d+),\s*([\d.]+),\s*(?:uint32\s+)?(\d+)\)/g;
+        let match;
+        while ((match = re.exec(raw)) !== null) {
+            pts.push({
+                ts: parseInt(match[1], 10),
+                pct: parseFloat(match[2]),
+                state: parseInt(match[3], 10)
+            });
+        }
+        root._buildHourlyBuckets(pts);
+        root.detailsChanged();
     }
 
     // Icon logic here.
@@ -381,80 +481,49 @@ Singleton {
         }
     }
 
-    Process {
-        id: detailsProc
-        command: ["sh", "-c", `
-            bat=$(upower -e 2>/dev/null | grep -iE 'battery|BAT' | head -n 1)
-            [ -n "$bat" ] || exit 0
-            upower -i "$bat" 2>/dev/null | awk '
-                /energy-full-design:/ { print "energy_design=" $2 }
-                /voltage:/ { print "voltage=" $2 }
-                /charge-cycles:/ { print "cycles=" $2 }
-                /charge-start-threshold:/ { gsub(/%/, "", $2); print "start_thresh=" $2 }
-                /charge-end-threshold:/ { gsub(/%/, "", $2); print "end_thresh=" $2 }
-                /charge-threshold-supported:/ { print "thresh_sup=" $2 }
-            '
-            if command -v gdbus >/dev/null 2>&1; then
-                hist=$(gdbus call --system --dest org.freedesktop.UPower --object-path "$bat" --method org.freedesktop.UPower.Device.GetHistory "charge" 86400 1000 2>/dev/null)
-                printf 'history=%s\n' "$hist"
-            fi
-        `]
+    // In-process sysfs telemetry readers (zero upower/sh/awk subprocesses)
+    FileView {
+        id: sysfsUeventFile
+        path: root.sysfsDir !== "" ? (root.sysfsDir + "/uevent") : ""
+        preload: root.detailsActive && root.sysfsDir !== ""
+        printErrors: false
+        onLoaded: root._parseSysfsUevent(text())
+    }
 
-        stdout: SplitParser {
-            onRead: line => {
-                const eq = line.indexOf("=");
-                if (eq <= 0)
-                    return;
-                const key = line.slice(0, eq).trim();
-                const val = line.slice(eq + 1).trim();
-
-                if (key === "energy") {
-                    const n = parseFloat(val);
-                    if (Number.isFinite(n)) internal.energyNowWh = n;
-                } else if (key === "energy_full") {
-                    const n = parseFloat(val);
-                    if (Number.isFinite(n)) internal.energyFullWh = n;
-                } else if (key === "energy_design") {
-                    const n = parseFloat(val);
-                    if (Number.isFinite(n)) internal.energyFullDesignWh = n;
-                } else if (key === "capacity") {
-                    const n = parseFloat(val);
-                    if (Number.isFinite(n) && n > 0) internal.healthPercent = Math.round(n);
-                } else if (key === "voltage") {
-                    const n = parseFloat(val);
-                    if (Number.isFinite(n)) internal.voltageV = n;
-                } else if (key === "cycles") {
-                    const n = parseInt(val, 10);
-                    internal.cycleCount = Number.isFinite(n) && n >= 0 ? n : -1;
-                } else if (key === "start_thresh") {
-                    const n = parseInt(val, 10);
-                    if (Number.isFinite(n)) internal.chargeStartThreshold = n;
-                } else if (key === "end_thresh") {
-                    const n = parseInt(val, 10);
-                    if (Number.isFinite(n)) internal.chargeEndThreshold = n;
-                } else if (key === "thresh_sup") {
-                    internal.chargeThresholdSupported = (val === "yes" || val === "true");
-                } else if (key === "history") {
-                    const re = /\((?:uint32\s+)?(\d+),\s*([\d.]+),\s*(?:uint32\s+)?(\d+)\)/g;
-                    let match;
-                    while ((match = re.exec(val)) !== null) {
-                        internal.parsedPoints.push({
-                            ts: parseInt(match[1], 10),
-                            pct: parseFloat(match[2]),
-                            state: parseInt(match[3], 10)
-                        });
-                    }
-                }
+    FileView {
+        id: sysfsEndThreshFile
+        path: root.sysfsDir !== "" ? (root.sysfsDir + "/charge_control_end_threshold") : ""
+        preload: root.detailsActive && root.sysfsDir !== ""
+        printErrors: false
+        onLoaded: {
+            const n = parseInt(text().trim(), 10);
+            if (Number.isFinite(n) && n > 0) {
+                internal.chargeEndThreshold = n;
+                internal.chargeThresholdSupported = true;
+                root.detailsChanged();
             }
         }
+    }
 
-        onExited: {
-            if (internal.healthPercent <= 0 && root.energyFullWh > 0 && internal.energyFullDesignWh > 0) {
-                internal.healthPercent = Math.round((root.energyFullWh / internal.energyFullDesignWh) * 100);
+    FileView {
+        id: sysfsStartThreshFile
+        path: root.sysfsDir !== "" ? (root.sysfsDir + "/charge_control_start_threshold") : ""
+        preload: root.detailsActive && root.sysfsDir !== ""
+        printErrors: false
+        onLoaded: {
+            const n = parseInt(text().trim(), 10);
+            if (Number.isFinite(n) && n >= 0) {
+                internal.chargeStartThreshold = n;
+                root.detailsChanged();
             }
-            root._buildHourlyBuckets(internal.parsedPoints);
-            internal.parsedPoints = [];
-            root.detailsChanged();
+        }
+    }
+
+    // Direct D-Bus GetHistory query (no sh/upower/grep/awk pipeline)
+    Process {
+        id: historyProc
+        stdout: StdioCollector {
+            onStreamFinished: root._parseHistoryOutput(text)
         }
     }
 
@@ -470,15 +539,19 @@ Singleton {
 
     Timer {
         id: detailsTimer
-        interval: 60000
+        interval: 300000
         running: root.hasBattery && root.detailsActive
         repeat: true
         onTriggered: root.refreshDetails()
     }
 
-    // Defer extended upower/gdbus history queries until BatteryStatusWindow opens.
+    // Defer extended sysfs/history queries until BatteryStatusWindow opens.
     onHasBatteryChanged: {
         if (hasBattery && detailsActive)
+            refreshDetails();
+    }
+    onBatteryNativePathChanged: {
+        if (hasBattery && detailsActive && batteryNativePath !== "")
             refreshDetails();
     }
 

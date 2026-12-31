@@ -12,6 +12,15 @@ Singleton {
     readonly property BluetoothAdapter adapter: Bluetooth.defaultAdapter
     property BluetoothAdapter scanAdapter: null
     property var scanOwner: null
+    property int viewConsumers: 0
+
+    function acquireView() {
+        viewConsumers++;
+    }
+
+    function releaseView() {
+        viewConsumers = Math.max(0, viewConsumers - 1);
+    }
 
     // Reactive properties (return false if there is no adapter)
     readonly property bool isPowered: (adapter && adapter.enabled) === true
@@ -64,9 +73,9 @@ Singleton {
         return count + " devices";
     }
 
-    // The smart device list
+    // The smart device list (gated on active Bluetooth views to avoid background BLE sort churn)
     readonly property var devicesList: {
-        if (!adapter || !adapter.devices)
+        if (viewConsumers <= 0 || !adapter || !adapter.devices)
             return [];
 
         // Quickshell's 'values' is not a pure JS Array, so we convert it

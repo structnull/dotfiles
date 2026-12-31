@@ -76,7 +76,11 @@ PopupWindow {
         endY: 0
         morphTargetEnabled: root._morphEnabled
 
-        onGeometryTick: root._syncRegions()
+        onGeometryTick: root._syncRegions(motion.settled)
+        onSettledChanged: {
+            if (settled)
+                root._syncRegions(true);
+        }
         onClosed: {
             root._closingEmitted = true;
             root.closing();
@@ -84,8 +88,8 @@ PopupWindow {
         }
     }
 
-    function _syncRegions() {
-        if (typeof inputMaskRegion.changed === "function")
+    function _syncRegions(syncInput: bool) {
+        if (syncInput && typeof inputMaskRegion.changed === "function")
             inputMaskRegion.changed();
         if (typeof blurMaskRegion.changed === "function")
             blurMaskRegion.changed();
@@ -98,7 +102,7 @@ PopupWindow {
             if (root.visible && !motion.isClosing) {
                 root._morphEnabled = true;
                 background.forceActiveFocus();
-                root._syncRegions();
+                root._syncRegions(true);
             }
         });
     }

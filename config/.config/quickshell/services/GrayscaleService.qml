@@ -19,6 +19,8 @@ Singleton {
     property bool shaderActive: false
     readonly property bool enabled: stateLoaded && shaderActive
 
+    property bool _probing: false
+    property bool _applying: false
     property bool hasPendingApply: false
     property bool pendingActive: false
 
@@ -35,8 +37,23 @@ Singleton {
     }
 
     function refresh() {
-        if (!statusProbe.running)
-            statusProbe.running = true;
+        if (_probing)
+            return;
+        _probing = true;
+        HyprlandIpc.request("getoption decoration:screen_shader", (ok, text) => {
+            root._probing = false;
+            if (!ok) {
+                root.shaderActive = false;
+                root.stateLoaded = true;
+                return;
+            }
+            const match = text.match(/^str:\s*(.+)$/m);
+            const path = match ? match[1].trim() : "";
+            const marker = "shaders/grayscale.glsl";
+            root.shaderActive = path.length >= marker.length
+                && path.indexOf(marker, path.length - marker.length) !== -1;
+            root.stateLoaded = true;
+        });
     }
 
     // =========================================================================
@@ -47,7 +64,7 @@ Singleton {
         root.shaderActive = active;
         root.stateLoaded = true;
 
-        if (applyProcess.running) {
+        if (_applying) {
             root.pendingActive = active;
             root.hasPendingApply = true;
             return;
@@ -61,54 +78,19 @@ Singleton {
             return;
 
         // Clear screen_shader to "" on disable so Hyprland skips the fullscreen
-        // shader pass and preserves direct scanout. Hyprland 0.56+ parses via
-        // the Lua config, so set through hyprctl eval.
+        // shader pass and preserves direct scanout.
+        _applying = true;
         const shaderPath = JSON.stringify(active ? (root.shaderDir + "/grayscale.glsl") : "");
-        applyProcess.exec(["hyprctl", "eval", "hl.config({decoration = {screen_shader = " + shaderPath + "}})"]);
-    }
-
-    // =========================================================================
-    // PROCESSES
-    // =========================================================================
-
-    // Probe the current shader state from Hyprland on startup
-    Process {
-        id: statusProbe
-        command: ["hyprctl", "getoption", "decoration:screen_shader"]
-
-        stdout: StdioCollector { id: shaderStatus }
-
-        onExited: (exitCode, exitStatus) => {
-            if (exitCode !== 0) {
-                root.shaderActive = false;
-                root.stateLoaded = true;
-                return;
-            }
-
-            const text = shaderStatus.text;
-
-            // Check if the output contains the grayscale shader path
-            const match = text.match(/^str:\s*(.+)$/m);
-            const path = match ? match[1].trim() : "";
-            const marker = "shaders/grayscale.glsl";
-            root.shaderActive = path.length >= marker.length
-                && path.indexOf(marker, path.length - marker.length) !== -1;
-            root.stateLoaded = true;
-        }
-    }
-
-    // Apply shader change
-    Process {
-        id: applyProcess
-        onExited: (exitCode, exitStatus) => {
+        HyprlandIpc.request("eval hl.config({decoration = {screen_shader = " + shaderPath + "}})", (ok) => {
+            root._applying = false;
             if (root.hasPendingApply) {
                 root.hasPendingApply = false;
                 root.runApply(root.pendingActive);
                 return;
             }
-            if (exitCode !== 0 || exitStatus !== 0)
+            if (!ok)
                 root.refresh();
-        }
+        });
     }
 
     Component.onCompleted: refresh()

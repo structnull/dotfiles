@@ -21,3 +21,4 @@ singleton LayoutService LayoutService.qml
 singleton PopupService PopupService.qml
 singleton ShelfService ShelfService.qml
 singleton ScreenshotService ScreenshotService.qml
+singleton HyprlandIpc HyprlandIpc.qml

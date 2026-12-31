@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.services
@@ -17,9 +16,8 @@ PanelWindow {
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
   exclusionMode: ExclusionMode.Ignore
 
-  property string imageDirs: Quickshell.env("HOME") + "/Pictures/wallpapers"
-  property var allImages: []
-  property bool scanFinished: false
+  property var allImages: WallpaperService.cachedImages
+  property bool scanFinished: WallpaperService.cacheReady
   property bool viewInitialized: false
   property bool updatingModel: false
   property bool showLabels: true
@@ -89,22 +87,15 @@ PanelWindow {
     WallpaperService.hide()
   }
 
-  function loadImages(paths) {
-    const directory = root.imageDirs.replace(/\/+$/, "") + "/"
-    allImages = paths.split("\0").filter(path => path).map(path => {
-      const relativePath = path.startsWith(directory) ? path.slice(directory.length) : path
-      const label = relativePath.replace(/\.[^/.]+$/, "").replace(/\//g, " / ")
-        .replace(/[-_]+/g, " ").replace(/\b\w/g, match => match.toUpperCase())
-      return {
-        path: path,
-        url: "file://" + path.split("/").map(encodeURIComponent).join("/"),
-        label: label,
-        searchPath: relativePath.toLowerCase(),
-        searchLabel: label.toLowerCase()
-      }
-    })
-    scanFinished = true
-    Qt.callLater(root.syncViewport)
+  function syncCachedImages() {
+    allImages = WallpaperService.cachedImages
+    scanFinished = WallpaperService.cacheReady
+    if (!scanFinished) return
+    if (viewInitialized) {
+      updateFilter(filterText, currentImage ?? allImages.find(image => image.path === WallpaperService.current))
+    } else {
+      Qt.callLater(root.syncViewport)
+    }
   }
 
   ScriptModel {
@@ -113,19 +104,29 @@ PanelWindow {
     values: []
   }
 
-  // Rescan on open so newly copied files with older timestamps are included.
-  Process {
-    running: root.visible
-    command: ["bash", "-c",
-      "while IFS= read -r dir; do [[ -n $dir && -d $dir ]] && find -L \"$dir\" -type f \\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.gif' -o -iname '*.bmp' -o -iname '*.webp' \\) -print0; done <<< \"$1\" | sort -zu",
-      "wallpaper-picker", root.imageDirs]
-    stdout: StdioCollector {
-      onStreamFinished: root.loadImages(text)
-    }
+  Connections {
+    target: WallpaperService
+    function onCachedImagesChanged() { root.syncCachedImages() }
+    function onCacheReadyChanged() { root.syncCachedImages() }
   }
 
-  onVisibleChanged: root.syncFocus()
-  Component.onCompleted: root.syncFocus()
+  onVisibleChanged: {
+    root.syncFocus()
+    if (visible) {
+      WallpaperService.refreshLibrary()
+      if (WallpaperService.cacheReady)
+        root.syncCachedImages()
+    } else {
+      detailDelay.stop()
+      detailPreview.source = ""
+    }
+  }
+  Component.onCompleted: {
+    root.syncFocus()
+    WallpaperService.refreshLibrary()
+    if (WallpaperService.cacheReady)
+      root.syncCachedImages()
+  }
   onWindowConnected: Qt.callLater(root.syncViewport)
 
   function syncFocus() {

@@ -39,7 +39,7 @@
       },
       "calculator": {
          "preferences": {
-            "backend": "numen"
+            "backend": "qalculate"
          }
       },
       "clipboard": {

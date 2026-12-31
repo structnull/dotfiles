@@ -136,27 +136,21 @@ Item {
             color: Qt.alpha(Config.textColor, 0.08)
         }
 
-        // Expiry progress hairline (popup mode)
+        // Expiry progress hairline (popup mode — GPU render-thread XAnimator)
         Rectangle {
             id: expiryBar
             visible: root.popupMode
             anchors.bottom: parent.bottom
-            anchors.left: parent.left
-            anchors.right: parent.right
+            x: 0
+            width: clippedContainer.width
             height: 1.5
             color: Qt.alpha(Config.textColor, 0.35)
-            transform: Scale {
-                id: expiryScale
-                origin.x: 0
-                xScale: 1.0
-            }
 
-            NumberAnimation {
+            XAnimator {
                 id: expiryAnim
-                target: expiryScale
-                property: "xScale"
-                from: 1.0
-                to: 0.0
+                target: expiryBar
+                from: 0
+                to: -Config.notifWidth
                 duration: root.wrapper ? Math.max(1, root.wrapper.totalTime) : Config.notifTimeout
                 running: root.popupMode && root.showPopup
                 paused: root.isPaused
@@ -199,7 +193,7 @@ Item {
                         asynchronous: true
                         cache: false
                         smooth: true
-                        sourceSize: Qt.size(84, 84)
+                        sourceSize: Qt.size(72, 72)
 
                         source: root.iconSource
                     }

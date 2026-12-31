@@ -110,39 +110,45 @@ Item {
             }
         }
 
-        // Edge-to-edge rounded artwork via MultiEffect mask
-        Item {
+        // Source thumbnail (2x retina for 112x108; cache:false releases RAM on close)
+        Image {
+            id: thumbImage
             anchors.fill: parent
             anchors.margins: 1
-            visible: tile.isImage && thumbImage.status === Image.Ready
+            source: tile.isImage && tile.entry ? tile.entry.url : ""
+            sourceSize: Qt.size(224, 216)
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            cache: false
+            smooth: true
+            visible: false
+        }
 
-            Image {
-                id: thumbImage
-                anchors.fill: parent
-                source: tile.isImage && tile.entry ? tile.entry.url : ""
-                sourceSize: Qt.size(256, 256)
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                cache: true
-                smooth: true
-                visible: false
-            }
+        // Lazy-loaded rounded artwork mask (zero FBO VRAM for non-image files/dirs)
+        Loader {
+            anchors.fill: parent
+            anchors.margins: 1
+            active: tile.isImage && thumbImage.status === Image.Ready
 
-            Rectangle {
-                id: imageMask
+            sourceComponent: Item {
                 anchors.fill: parent
-                radius: 15
-                visible: false
-                layer.enabled: true
-            }
 
-            MultiEffect {
-                anchors.fill: parent
-                source: thumbImage
-                maskEnabled: true
-                maskSource: imageMask
-                maskThresholdMin: 0.5
-                maskSpreadAtMin: 1.0
+                Rectangle {
+                    id: imageMask
+                    anchors.fill: parent
+                    radius: 15
+                    visible: false
+                    layer.enabled: true
+                }
+
+                MultiEffect {
+                    anchors.fill: parent
+                    source: thumbImage
+                    maskEnabled: true
+                    maskSource: imageMask
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
+                }
             }
         }
 

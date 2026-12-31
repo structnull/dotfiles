@@ -238,10 +238,14 @@ Item {
                     endY: 0
 
                     onGeometryTick: {
-                        if (typeof layoutInputRegion.changed === "function")
+                        if (popupMotion.settled && typeof layoutInputRegion.changed === "function")
                             layoutInputRegion.changed();
                         if (typeof layoutBlurRegion.changed === "function")
                             layoutBlurRegion.changed();
+                    }
+                    onSettledChanged: {
+                        if (settled && typeof layoutInputRegion.changed === "function")
+                            layoutInputRegion.changed();
                     }
                     onClosed: {
                         popup.visible = false;

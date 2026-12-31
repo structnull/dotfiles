@@ -127,10 +127,14 @@ Scope {
                 endY: 0
 
                 onGeometryTick: {
-                    if (typeof osdInputRegion.changed === "function")
+                    if (osdMotion.settled && typeof osdInputRegion.changed === "function")
                         osdInputRegion.changed();
                     if (typeof osdBlurRegion.changed === "function")
                         osdBlurRegion.changed();
+                }
+                onSettledChanged: {
+                    if (settled && typeof osdInputRegion.changed === "function")
+                        osdInputRegion.changed();
                 }
             }
 

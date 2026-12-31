@@ -10,7 +10,11 @@ Item {
     id: root
 
     signal backRequested
-    Component.onDestruction: BluetoothService.stopScan(root)
+    Component.onCompleted: BluetoothService.acquireView()
+    Component.onDestruction: {
+        BluetoothService.stopScan(root);
+        BluetoothService.releaseView();
+    }
 
     Layout.fillWidth: true
     implicitHeight: 350

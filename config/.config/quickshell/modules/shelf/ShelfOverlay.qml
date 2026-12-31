@@ -67,10 +67,14 @@ PanelWindow {
         morphDuration: 300
 
         onGeometryTick: {
-            if (typeof cardInputRegion.changed === "function")
+            if (motion.settled && typeof cardInputRegion.changed === "function")
                 cardInputRegion.changed();
             if (typeof cardBlurRegion.changed === "function")
                 cardBlurRegion.changed();
+        }
+        onSettledChanged: {
+            if (settled && typeof cardInputRegion.changed === "function")
+                cardInputRegion.changed();
         }
     }
 
@@ -106,7 +110,9 @@ PanelWindow {
 
     WlrLayershell.namespace: "qs_modules"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: ShelfService.overlayVisible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    // Keep keyboardFocus None so opening/dropping onto the non-modal shelf never steals
+    // keyboard focus or deactivates the source window under Hyprland's follow_mouse = 2.
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     implicitWidth: maxSurfaceWidth
     implicitHeight: maxSurfaceHeight
@@ -185,9 +191,6 @@ PanelWindow {
         Behavior on border.color {
             ColorAnimation { duration: 140 }
         }
-
-        focus: true
-        Keys.onEscapePressed: ShelfService.hide()
 
         // Delicate liquid-glass top inner highlight rim
         Rectangle {

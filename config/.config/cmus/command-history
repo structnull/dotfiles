@@ -1,6 +1,7 @@
 add ~/Music/
-clear
+add 
 add Music/
+clear
 update-cache 
 u
 cleaer

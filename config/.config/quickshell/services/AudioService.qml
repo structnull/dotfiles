@@ -243,6 +243,13 @@ Singleton {
         ].join(" ").trim();
     }
 
+    function isHiddenOrSmartFilter(node): bool {
+        const props = node?.properties ?? ({});
+        const isSmart = String(props["filter.smart"] ?? "").toLowerCase() === "true";
+        const isHidden = String(props["node.hidden"] ?? "").toLowerCase() === "true";
+        return isSmart || isHidden;
+    }
+
     // Collect all non-stream audio nodes from native Pipewire.nodes.
     function collectNativeNodes() {
         const sinks = [];
@@ -253,6 +260,8 @@ Singleton {
             if (!node || node.isStream)
                 continue;
             if (!node.audio)
+                continue;
+            if (isHiddenOrSmartFilter(node))
                 continue;
             if (node.isSink)
                 sinks.push(node);

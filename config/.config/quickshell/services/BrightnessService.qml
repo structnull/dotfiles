@@ -10,7 +10,7 @@ Singleton {
 
     property real brightness: 0.5
 
-    property string backlightDevice: "amdgpu_bl1"
+    property string backlightDevice: "intel_backlight"
     readonly property string backlightPath: "/sys/class/backlight/" + backlightDevice + "/brightness"
     readonly property string maxBrightnessPath: "/sys/class/backlight/" + backlightDevice + "/max_brightness"
 
@@ -48,9 +48,11 @@ Singleton {
 
     Component.onCompleted: {
         updateTemperatureFromIntensity();
-        detectBacklightDevice.running = true;
+        // Probe default backlight sysfs via FileView first; only fall back to
+        // shell discovery in maxBrightnessFile.onLoadFailed if absent.
+        readMaxBrightness();
         // State now loads synchronously, so its initial signal may precede us.
-        if (!StateService.isLoading)
+        if (!StateService.isLoading && root.nightLightEnabled)
             applyStateTimer.restart();
     }
 
@@ -188,10 +190,12 @@ Singleton {
         target: StateService
 
         function onStateLoaded() {
+            const prev = root.nightLightEnabled;
             root.nightLightEnabled = StateService.get("nightLight.enabled", false);
             root.nightLightIntensity = StateService.get("nightLight.intensity", 0.5);
             root.updateTemperatureFromIntensity();
-            applyStateTimer.restart();
+            if (root.nightLightEnabled || prev)
+                applyStateTimer.restart();
         }
     }
 
@@ -203,13 +207,14 @@ Singleton {
                 root.applyNightLight();
                 return;
             }
-            root.disableNightLight();
+            if (root.nightLightDaemonRequested)
+                root.disableNightLight();
         }
     }
 
     Process {
         id: detectBacklightDevice
-        command: ["/bin/sh", "-c", "if [ -d /sys/class/backlight/amdgpu_bl1 ]; then echo amdgpu_bl1; else ls /sys/class/backlight/ 2>/dev/null | head -1; fi"]
+        command: ["/bin/sh", "-c", "if [ -d /sys/class/backlight/intel_backlight ]; then echo intel_backlight; elif [ -d /sys/class/backlight/amdgpu_bl1 ]; then echo amdgpu_bl1; else ls /sys/class/backlight/ 2>/dev/null | head -1; fi"]
         stdout: SplitParser {
             onRead: data => {
                 const device = data.trim();
@@ -238,6 +243,10 @@ Singleton {
                 root.hasBacklight = true;
                 brightnessFile.reload();
             }
+        }
+        onLoadFailed: {
+            if (!root.hasBacklight && !detectBacklightDevice.running)
+                detectBacklightDevice.running = true;
         }
     }
 
