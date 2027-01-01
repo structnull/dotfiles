@@ -4,7 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
+import qs.services
 
 Singleton {
     id: root
@@ -12,7 +12,8 @@ Singleton {
     property bool overlayVisible: false
     property bool overlayLoaded: false
     property string error: ""
-    readonly property bool executing: actionProcess.running
+    property bool _ipcExecuting: false
+    readonly property bool executing: actionProcess.running || _ipcExecuting
 
     function showOverlay() {
         closeDelay.stop();
@@ -28,8 +29,44 @@ Singleton {
         closeDelay.restart();
     }
 
+    function _isHyprlandSuccess(ok: bool, reply: string): bool {
+        if (!ok)
+            return false;
+        const trimmed = (reply || "").trim();
+        return trimmed === "" || trimmed === "ok";
+    }
+
+    function _terminateSessionFallback() {
+        actionProcess.exec(["sh", "-c",
+            "if [ -n \"$XDG_SESSION_ID\" ]; then exec loginctl terminate-session \"$XDG_SESSION_ID\"; fi; echo 'No graphical session ID is available.' >&2; exit 1"]);
+    }
+
+    function _logout() {
+        if (HyprlandIpc.available) {
+            _ipcExecuting = true;
+            HyprlandIpc.request("eval hl.dispatch(hl.dsp.exit())", (ok, reply) => {
+                if (root._isHyprlandSuccess(ok, reply)) {
+                    root._ipcExecuting = false;
+                    root.hideOverlay();
+                    return;
+                }
+                // Fallback for non-Lua Hyprland configs where `eval` is unsupported.
+                HyprlandIpc.request("dispatch exit", (ok2, reply2) => {
+                    root._ipcExecuting = false;
+                    if (root._isHyprlandSuccess(ok2, reply2)) {
+                        root.hideOverlay();
+                    } else {
+                        root._terminateSessionFallback();
+                    }
+                });
+            });
+        } else {
+            _terminateSessionFallback();
+        }
+    }
+
     function executeAction(actionId: string) {
-        if (actionProcess.running)
+        if (executing)
             return;
         error = "";
         switch (actionId) {
@@ -47,13 +84,7 @@ Singleton {
             hideOverlay();
             break;
         case "logout":
-            if (Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")) {
-                Hyprland.dispatch("exit");
-                hideOverlay();
-            } else {
-                actionProcess.exec(["sh", "-c",
-                    "if [ -n \"$XDG_SESSION_ID\" ]; then exec loginctl terminate-session \"$XDG_SESSION_ID\"; fi; echo 'No graphical session ID is available.' >&2; exit 1"]);
-            }
+            _logout();
             break;
         }
     }
